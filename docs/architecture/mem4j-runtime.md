@@ -18,7 +18,6 @@
   - `UserPromptSubmit`에서 조건부 `Reminder`와 관련 `Statement`·`Event`를 주입한다.
 - LLM 질의 증강처럼 지연이 생기는 작업은 비동기로 실행한다.
   - `PostToolUse` 훅이 비동기 결과를 폴링해 주입한다.
-  - 같은 시점에 도구 호출의 파일 경로·명령 같은 식별자와 일치하는 기억도 임베딩 유사도와 별개 경로로 주입한다.
 - 의미 검색은 `Entity`, `Reminder`, `Statement`, `Event`의 `description` 임베딩 코사인 유사도로 수행한다.
 - 직접 경로는 CLI 탐색 명령과 읽기 전용 Cypher 쿼리로 제공하며, 사용자가 요청할 때 메인 세션이 사용한다.
 
