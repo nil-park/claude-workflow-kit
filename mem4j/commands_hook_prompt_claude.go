@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+
+	"github.com/nil-park/claude-workflow-kit/mem4j/internal/claudecli"
 )
 
 func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string, entry *hookLogEntry, stdout, stderr io.Writer) {
@@ -19,6 +22,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		fmt.Fprintln(stderr, "mem4j hook:", err)
 		st, _ = loadSessionState(statePath)
 	}
+	removeAsyncRecallResult(asyncRecallPathForState(statePath))
 
 	notifs, notifErr := consumeNotifications(notificationPathForState(statePath))
 	if notifErr != nil {
@@ -66,27 +70,76 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 	}
 	recordPromptMatches(entry, reminders, statements, events)
 
-	var keptR []Reminder
-	var keptS []Statement
-	var keptE []Event
-	var dropped []string
-	if err := updateSessionState(statePath, func(cur *sessionState) {
-		var added []string
-		keptR, keptS, keptE, added, dropped = filterOutInjected(cur.InjectedKeys, reminders, statements, events)
-		cur.InjectedKeys = appendUniqueStrings(cur.InjectedKeys, added)
-		cur.Turn.InjectedKeys = appendUniqueStrings(cur.Turn.InjectedKeys, added)
-	}); err != nil {
-		appendEntryError(entry, err)
-		fmt.Fprintln(stderr, "mem4j hook:", err)
-		keptR, keptS, keptE, _, dropped = filterOutInjected(st.InjectedKeys, reminders, statements, events)
-	}
-	entry.DroppedKeys = dropped
+	newR, newS, newE, _, dupDropped := filterOutInjected(st.InjectedKeys, reminders, statements, events)
+	entry.DroppedKeys = dupDropped
 
-	promptMsg := formatPromptContext(activeScopes, keptR, keptS, keptE)
+	outcome, judgeErr := runJudgeFilter(context.Background(), in.prompt, activeScopes, newS, newE, claudecli.RunJudge)
+	entry.JudgeMs = outcome.judgeMs
+	entry.JudgeCandidates = outcome.candidateKeys
+	entry.JudgeKept = outcome.keptKeys
+	entry.JudgeDropped = outcome.droppedKeys
+	entry.Rewrite = boolPtr(outcome.rewrite)
+	if judgeErr != nil {
+		appendEntryError(entry, judgeErr)
+		fmt.Fprintln(stderr, "mem4j hook:", judgeErr)
+	}
+
+	injectedKeys := typedKeysForItems(newR, outcome.keptStatements, outcome.keptEvents)
+	if len(injectedKeys) > 0 {
+		if err := updateSessionState(statePath, func(cur *sessionState) {
+			cur.InjectedKeys = appendUniqueStrings(cur.InjectedKeys, injectedKeys)
+			cur.Turn.InjectedKeys = appendUniqueStrings(cur.Turn.InjectedKeys, injectedKeys)
+		}); err != nil {
+			appendEntryError(entry, err)
+			fmt.Fprintln(stderr, "mem4j hook:", err)
+		}
+	}
+
+	if outcome.rewrite {
+		launchRewriteWorker(opts, in, statePath, st, activeScopes, entry, stderr)
+	}
+
+	promptMsg := formatPromptContext(activeScopes, newR, outcome.keptStatements, outcome.keptEvents)
 	out := prependNotificationBlock(notifBlock, promptMsg)
 	if err := writeClaudeHookOutput(stdout, "UserPromptSubmit", out); err != nil {
 		entry.Status = "error"
 		appendEntryError(entry, err)
 		fmt.Fprintln(stderr, "mem4j hook:", err)
 	}
+}
+
+func launchRewriteWorker(opts hookOptions, in promptHookInput, statePath string, st sessionState, activeScopes []string, entry *hookLogEntry, stderr io.Writer) {
+	mainModel := resolveMainModel(in.transcriptPath, st.Model)
+	if mainModel == "" || in.sessionID == "" || statePath == "" {
+		return
+	}
+	jobPath := rewriteJobPathForState(statePath, st.Turn.Index)
+	job := rewriteJob{
+		SessionID:      in.sessionID,
+		StatePath:      statePath,
+		TranscriptPath: in.transcriptPath,
+		Prompt:         in.prompt,
+		TurnIndex:      st.Turn.Index,
+		MainModel:      mainModel,
+		ActiveScopes:   activeScopes,
+		LogPath:        opts.logPath,
+		StateDir:       opts.stateDir,
+		ConfigPath:     opts.configPath,
+		CredPath:       opts.credPath,
+		GCPCredPath:    opts.gcpCredPath,
+		Threshold:      opts.threshold,
+		Limit:          opts.limit,
+	}
+	if err := saveRewriteJob(jobPath, job); err != nil {
+		appendEntryError(entry, err)
+		fmt.Fprintln(stderr, "mem4j hook:", err)
+		return
+	}
+	if err := startDetachedRewriteWorker(jobPath); err != nil {
+		_ = os.Remove(jobPath)
+		appendEntryError(entry, err)
+		fmt.Fprintln(stderr, "mem4j hook:", err)
+		return
+	}
+	entry.WorkerStarted = true
 }

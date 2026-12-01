@@ -34,13 +34,13 @@ func parsePostToolUseHook(args []string, stdin io.Reader) (parsedCommand, error)
 	sDir := *stateDir
 	return parsedCommand{
 		execNoStore: func(stdout, stderr io.Writer) error {
-			runPostToolUseHook(logFile, sDir, stdin, stderr)
+			runPostToolUseHook(logFile, sDir, stdin, stdout, stderr)
 			return nil
 		},
 	}, nil
 }
 
-func runPostToolUseHook(logPath, stateDir string, stdin io.Reader, stderr io.Writer) {
+func runPostToolUseHook(logPath, stateDir string, stdin io.Reader, stdout, stderr io.Writer) {
 	start := time.Now()
 	entry := hookLogEntry{Event: "claude-post-tool-use", Status: "ok"}
 	defer func() {
@@ -55,20 +55,22 @@ func runPostToolUseHook(logPath, stateDir string, stdin io.Reader, stderr io.Wri
 		fmt.Fprintln(stderr, "mem4j hook:", entry.Error)
 		return
 	}
+	statePath, _ := resolveSessionStatePath(false, in.ScratchpadDir, in.SessionID, stateDir)
 	identifiers := extractToolIdentifiers(in)
-	if len(identifiers) == 0 {
-		entry.Status = "skipped"
-		entry.Reason = "no_identifiers"
-		return
+	if len(identifiers) > 0 {
+		if err := updateSessionState(statePath, func(cur *sessionState) {
+			cur.Turn.Identifiers = appendUniqueStrings(cur.Turn.Identifiers, identifiers)
+		}); err != nil {
+			entry.Status = "error"
+			appendEntryError(&entry, err)
+			fmt.Fprintln(stderr, "mem4j hook:", err)
+		}
 	}
 
-	statePath, _ := resolveSessionStatePath(false, in.ScratchpadDir, in.SessionID, stateDir)
-	if err := updateSessionState(statePath, func(cur *sessionState) {
-		cur.Turn.Identifiers = appendUniqueStrings(cur.Turn.Identifiers, identifiers)
-	}); err != nil {
-		entry.Status = "error"
-		appendEntryError(&entry, err)
-		fmt.Fprintln(stderr, "mem4j hook:", err)
+	delivered := deliverAsyncRecall(statePath, &entry, stdout, stderr)
+	if len(identifiers) == 0 && !delivered && entry.Status == "ok" {
+		entry.Status = "skipped"
+		entry.Reason = "no_identifiers"
 	}
 }
 

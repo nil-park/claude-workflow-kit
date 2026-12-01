@@ -71,6 +71,32 @@
   - `claude-stop`은 `last_assistant_message`의 단일 백틱 인라인 코드(3~200자)를 턴 식별자와 합친다.
   - 합친 턴 기록은 `~/.config/mem4j/turns/<세션ID>.jsonl`에 한 줄씩 덧붙인다.
   - 다른 `Stop` 훅이 응답을 차단해 턴이 이어지면 같은 턴 번호로 기록이 여러 줄 남을 수 있으며, 마지막 줄이 최종 응답에 해당한다.
+- Claude Code 동기 판정 필터링과 분리된 재작성 워커
+  - `claude-user-prompt`는 원문 임베딩 회상 뒤 이미 주입된 키를 제외하고, 남은 `Statement`·`Event` 후보를 판정 모델에 넘긴다.
+    - 후보가 없더라도 질의 재작성 여부를 판정해야 하므로 판정 모델을 호출한다.
+    - `Reminder`는 판정 필터를 거치지 않고 회상된 그대로 주입한다.
+  - 판정 모델은 `claude -p --model haiku`로 실행하며, 훅 비활성화·도구 없음·`--strict-mcp-config`·세션 비저장 조건과 20초 타임아웃을 적용한다.
+    - 입력은 표준 입력으로 활성 스코프, 현재 프롬프트, `1..n` 번호를 붙인 후보 목록을 전달한다.
+    - `--output-format json`과 `--json-schema`로 `keep`(유지할 번호 배열)과 `rewrite`(불리언)를 받는다.
+    - 판정이 실패하거나 시간 초과하면 장애 허용 규칙에 따라 후보 전체를 필터 없이 주입하고 재작성하지 않는다.
+  - 상태 파일에는 실제로 주입된 키만 기록한다.
+  - `rewrite`가 참이고 메인 모델을 알 수 있으면 상태 파일 옆에 작업 파일(`mem4j-rewrite-job-*.json`)을 쓴다.
+    - 숨김 서브커맨드 `mem4j hook claude-rewrite-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
+    - 분리된 프로세스는 Windows에서 `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`으로, 그 외 OS에서 `Setsid`로 실행한다.
+    - 표준 입출력은 연결하지 않으며 로그는 `hook.log`에 기록한다.
+    - 메인 모델은 트랜스크립트에서 마지막 비-사이드체인 `assistant` 항목의 `message.model`을 우선 사용하고, 없으면 상태 파일의 `model`로 폴백한다.
+  - 재작성 워커는 시작 시 작업 파일을 삭제하고 `claude -p --resume <세션ID> --fork-session --model <메인 모델>`(타임아웃 90초)로 질의를 재작성한다.
+    - 훅 실행 시점에 현재 프롬프트가 트랜스크립트에 아직 없을 수 있으므로, 역할 지침과 현재 프롬프트 원문을 첫 사용자 메시지로 전달한다.
+    - 재작성 질의로 회상한 뒤 이미 주입된 키를 제외하고, 새 `Statement`·`Event` 후보를 판정 모델로 다시 선별한다(`rewrite` 필드는 무시한다).
+    - 남는 항목이 있으면 상태 파일 옆 `mem4j-async-recall.json`에 임시 파일 작성 뒤 이름 바꾸기로 저장한다.
+  - `claude-post-tool-use`는 식별자 기록 뒤에 `mem4j-async-recall.json`을 읽으며, 저장소나 네트워크에는 접근하지 않는다.
+    - 파일의 턴 번호가 현재 턴과 다르면 삭제하고 아무것도 출력하지 않는다.
+    - 턴 번호가 일치하면 상태 잠금 하에 중복 주입 필터를 적용한 뒤 파일을 삭제하고 `PostToolUse` `additionalContext`로 주입한다.
+    - 잠금 획득에 실패하면 잠금 없이 읽은 상태로 필터링해 출력한다.
+  - `claude-user-prompt`는 새 턴을 시작할 때 이전 턴에서 남은 `mem4j-async-recall.json`을 삭제한다.
+  - 추후 실사용 분석을 위해 `hook.log`에 판정과 워커 실행 내역을 기록한다.
+    - `claude-user-prompt`: `judgeCandidates`, `judgeKept`, `judgeDropped`, `rewrite`, `workerStarted`, `judgeMs`
+    - `claude-rewrite-worker`: `rewrittenQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `rewriteMs`, `recallMs`, `judgeMs`
 
 ## 워커 세션 분기
 

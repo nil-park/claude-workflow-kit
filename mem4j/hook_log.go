@@ -11,16 +11,26 @@ import (
 const maxHookLogBytes int64 = 5 * 1024 * 1024
 
 type hookLogEntry struct {
-	Timestamp    string   `json:"ts"`
-	Event        string   `json:"event"`
-	Status       string   `json:"status"`
-	Reason       string   `json:"reason,omitempty"`
-	ActiveScopes []string `json:"activeScopes,omitempty"`
-	MatchedKeys  []string `json:"matchedKeys,omitempty"`
-	DroppedKeys  []string `json:"droppedKeys,omitempty"`
-	TopScore     float64  `json:"topScore,omitempty"`
-	DurationMs   int64    `json:"durationMs"`
-	Error        string   `json:"error,omitempty"`
+	Timestamp       string   `json:"ts"`
+	Event           string   `json:"event"`
+	Status          string   `json:"status"`
+	Reason          string   `json:"reason,omitempty"`
+	ActiveScopes    []string `json:"activeScopes,omitempty"`
+	MatchedKeys     []string `json:"matchedKeys,omitempty"`
+	DroppedKeys     []string `json:"droppedKeys,omitempty"`
+	JudgeCandidates []string `json:"judgeCandidates,omitempty"`
+	JudgeKept       []string `json:"judgeKept,omitempty"`
+	JudgeDropped    []string `json:"judgeDropped,omitempty"`
+	Rewrite         *bool    `json:"rewrite,omitempty"`
+	WorkerStarted   bool     `json:"workerStarted,omitempty"`
+	RewrittenQuery  string   `json:"rewrittenQuery,omitempty"`
+	ResultWritten   bool     `json:"resultWritten,omitempty"`
+	TopScore        float64  `json:"topScore,omitempty"`
+	JudgeMs         int64    `json:"judgeMs,omitempty"`
+	RewriteMs       int64    `json:"rewriteMs,omitempty"`
+	RecallMs        int64    `json:"recallMs,omitempty"`
+	DurationMs      int64    `json:"durationMs"`
+	Error           string   `json:"error,omitempty"`
 }
 
 func appendHookLog(logPath string, entry hookLogEntry) {

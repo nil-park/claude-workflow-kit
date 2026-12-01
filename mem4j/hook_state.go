@@ -93,6 +93,13 @@ func saveSessionState(path string, st sessionState) error {
 		return nil
 	}
 	st.Scopes = mergeScopeSlices(st.Scopes, nil)
+	return writeJSONFileAtomic(path, ".mem4j-state-*.tmp", st)
+}
+
+func writeJSONFileAtomic(path, tmpPattern string, v any) error {
+	if path == "" {
+		return nil
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -101,10 +108,10 @@ func saveSessionState(path string, st sessionState) error {
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(st); err != nil {
+	if err := enc.Encode(v); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".mem4j-state-*.tmp")
+	tmp, err := os.CreateTemp(dir, tmpPattern)
 	if err != nil {
 		return err
 	}
