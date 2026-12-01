@@ -76,6 +76,8 @@ var actionHelpItems = map[string][]helpItem{
 	"hook": {
 		{"claude-session-start", "Inject active instructions and scope list on Claude Code SessionStart"},
 		{"claude-user-prompt", "Inject matching reminders, statements, and events on Claude Code UserPromptSubmit"},
+		{"claude-post-tool-use", "Record tool-call identifiers for the turn on Claude Code PostToolUse"},
+		{"claude-stop", "Record completed turn metadata on Claude Code Stop"},
 		{"agy-session-start", "Inject active instructions and scope list on agy SessionStart"},
 		{"agy-pre-invocation", "Inject matching reminders, statements, and events on agy PreInvocation (once per user turn)"},
 	},

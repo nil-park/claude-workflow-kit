@@ -23,16 +23,18 @@ func parseInstructionRecall(args []string) (parsedCommand, error) {
 		exec: func(ctx context.Context, s *store, stdout, stderr io.Writer) error {
 			active := []string(scopes)
 			if *statePath != "" {
-				st, err := loadSessionState(*statePath)
-				if err != nil {
-					return err
-				}
-				active = mergeScopeSlices(st.Scopes, scopes)
-				if len(active) == 0 {
-					return errors.New("instruction recall: no scopes specified or stored in state")
-				}
-				st.Scopes = active
-				if err := saveSessionState(*statePath, st); err != nil {
+				if err := withStateLock(*statePath, func() error {
+					st, err := loadSessionState(*statePath)
+					if err != nil {
+						return err
+					}
+					active = mergeScopeSlices(st.Scopes, scopes)
+					if len(active) == 0 {
+						return errors.New("instruction recall: no scopes specified or stored in state")
+					}
+					st.Scopes = active
+					return saveSessionState(*statePath, st)
+				}); err != nil {
 					return err
 				}
 			}
