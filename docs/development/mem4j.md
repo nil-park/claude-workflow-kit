@@ -1,6 +1,6 @@
 # mem4j 개발
 
-이 문서는 `mem4j`의 개발 전제와 플랫폼 제약을 정리한다. 아키텍처는 [mem4j 아키텍처 문서](../architecture/mem4j.md)에서 다룬다.
+이 문서는 `mem4j`의 개발 전제와 플랫폼 제약을 정리한다. 아키텍처는 [mem4j 기억 그래프](../architecture/mem4j-memory-graph.md)와 [mem4j 실행 구조](../architecture/mem4j-runtime.md)에서 다룬다.
 
 ## 환경별 접근 방식
 
@@ -49,7 +49,7 @@
   - 임베딩 전에 트랜스크립트 맥락으로 프롬프트 질의를 보완하는 질의 증강(query augmentation)은 #100에서 다룬다.
 - 프롬프트 실행 로그와 쿼리 병렬화
   - 프롬프트 훅은 단일 쿼리 임베딩으로 `Reminder`·`Statement`·`Event` 세 읽기 쿼리를 병렬 실행해 대기 시간을 줄인다.
-  - 프롬프트 길이 필터(기준은 [아키텍처 문서](../architecture/mem4j.md#훅-연동과-로컬-설정) 참고)와 조회 결과는 `~/.config/mem4j/hook.log`에 JSONL 형식으로 기록한다.
+  - 프롬프트 길이 필터(기준은 [실행 구조 문서](../architecture/mem4j-runtime.md#훅-연동과-로컬-설정) 참고)와 조회 결과는 `~/.config/mem4j/hook.log`에 JSONL 형식으로 기록한다.
   - `hook.log`가 5MB를 넘으면 `hook.log.1`로 교체한 뒤 새 파일에 기록하며, 로그 쓰기가 실패해도 훅 동작은 중단하지 않는다.
   - 이벤트, 필터 통과 여부, 활성 스코프, 매칭 키 목록, 최고 유사도 점수, 소요 시간, 오류를 남겨 `threshold` 조정 근거로 사용한다.
 - 타임아웃과 장애 허용
