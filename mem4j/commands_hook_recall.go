@@ -6,13 +6,22 @@ import (
 )
 
 func recallPromptContext(ctx context.Context, s *store, opts hookOptions, activeScopes []string, prompt string, entry *hookLogEntry) (string, error) {
-	emb, err := newVertexEmbedder(ctx, opts.gcpCredPath)
+	reminders, statements, events, err := recallPromptItems(ctx, s, opts, activeScopes, prompt)
 	if err != nil {
 		return "", err
 	}
+	recordPromptMatches(entry, reminders, statements, events)
+	return formatPromptContext(activeScopes, reminders, statements, events), nil
+}
+
+func recallPromptItems(ctx context.Context, s *store, opts hookOptions, activeScopes []string, prompt string) ([]Reminder, []Statement, []Event, error) {
+	emb, err := newVertexEmbedder(ctx, opts.gcpCredPath)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	vec, err := emb.Embed(ctx, prompt, taskTypeQuery)
 	if err != nil {
-		return "", err
+		return nil, nil, nil, err
 	}
 
 	qCtx, cancel := context.WithCancel(ctx)
@@ -59,8 +68,7 @@ func recallPromptContext(ctx context.Context, s *store, opts hookOptions, active
 	wg.Wait()
 
 	if firstErr != nil {
-		return "", firstErr
+		return nil, nil, nil, firstErr
 	}
-	recordPromptMatches(entry, reminders, statements, events)
-	return formatPromptContext(activeScopes, reminders, statements, events), nil
+	return reminders, statements, events, nil
 }

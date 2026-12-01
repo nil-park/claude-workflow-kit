@@ -17,6 +17,7 @@ type hookLogEntry struct {
 	Reason       string   `json:"reason,omitempty"`
 	ActiveScopes []string `json:"activeScopes,omitempty"`
 	MatchedKeys  []string `json:"matchedKeys,omitempty"`
+	DroppedKeys  []string `json:"droppedKeys,omitempty"`
 	TopScore     float64  `json:"topScore,omitempty"`
 	DurationMs   int64    `json:"durationMs"`
 	Error        string   `json:"error,omitempty"`

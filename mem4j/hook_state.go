@@ -14,10 +14,20 @@ import (
 
 const stateRetention = 7 * 24 * time.Hour
 
+type turnState struct {
+	Index        int      `json:"index,omitempty"`
+	Prompt       string   `json:"prompt,omitempty"`
+	InjectedKeys []string `json:"injectedKeys,omitempty"`
+	Identifiers  []string `json:"identifiers,omitempty"`
+}
+
 type sessionState struct {
-	Scopes              []string `json:"scopes,omitempty"`
-	LastTurnKey         string   `json:"lastTurnKey,omitempty"`
-	LastCheckpointCount int      `json:"lastCheckpointCount,omitempty"`
+	Scopes              []string  `json:"scopes,omitempty"`
+	Model               string    `json:"model,omitempty"`
+	InjectedKeys        []string  `json:"injectedKeys,omitempty"`
+	Turn                turnState `json:"turn,omitzero"`
+	LastTurnKey         string    `json:"lastTurnKey,omitempty"`
+	LastCheckpointCount int       `json:"lastCheckpointCount,omitempty"`
 }
 
 func resolveSessionStatePath(isAgy bool, sessionDir, sessionID, stateDirOverride string) (string, error) {
