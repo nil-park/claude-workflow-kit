@@ -11,10 +11,11 @@ import (
 )
 
 type claudeUserPromptInput struct {
-	SessionID     string `json:"session_id"`
-	ScratchpadDir string `json:"scratchpad_dir"`
-	Cwd           string `json:"cwd"`
-	Prompt        string `json:"prompt"`
+	SessionID      string `json:"session_id"`
+	TranscriptPath string `json:"transcript_path"`
+	ScratchpadDir  string `json:"scratchpad_dir"`
+	Cwd            string `json:"cwd"`
+	Prompt         string `json:"prompt"`
 }
 
 type agyPreInvocationInput struct {
@@ -35,6 +36,19 @@ type promptHookInput struct {
 
 func parsePromptHook(action string, args []string, stdin io.Reader) (parsedCommand, error) {
 	isAgy := action == "agy-pre-invocation"
+	opts, err := parsePromptHookFlags(action, args)
+	if err != nil {
+		return parsedCommand{}, err
+	}
+	return parsedCommand{
+		execNoStore: func(stdout, stderr io.Writer) error {
+			runPromptHook(action, isAgy, opts, stdin, stdout, stderr)
+			return nil
+		},
+	}, nil
+}
+
+func parsePromptHookFlags(action string, args []string) (hookOptions, error) {
 	fs, cred := newFlagSet("hook " + action)
 	cfgPath := fs.String("config", "", "hook config file (default ~/.config/mem4j/config.json)")
 	gcpCred := fs.String("gcp-credentials", "", "GCP service account JSON (default ~/.config/mem4j/.secrets/gcp.json)")
@@ -43,23 +57,17 @@ func parsePromptHook(action string, args []string, stdin io.Reader) (parsedComma
 	threshold := fs.Float64("threshold", defaultReminderThreshold, "minimum cosine similarity score (-1..1)")
 	limit := fs.Int("limit", defaultReminderLimit, "maximum number of items per category to return")
 	if err := parseFlags(fs, args); err != nil {
-		return parsedCommand{}, err
+		return hookOptions{}, err
 	}
 	if *threshold < -1 || *threshold > 1 {
-		return parsedCommand{}, fmt.Errorf("hook %s: -threshold must be between -1 and 1", action)
+		return hookOptions{}, fmt.Errorf("hook %s: -threshold must be between -1 and 1", action)
 	}
 	if *limit < 1 {
-		return parsedCommand{}, fmt.Errorf("hook %s: -limit must be at least 1", action)
+		return hookOptions{}, fmt.Errorf("hook %s: -limit must be at least 1", action)
 	}
-	opts := hookOptions{
+	return hookOptions{
 		configPath: *cfgPath, credPath: *cred, gcpCredPath: *gcpCred,
 		logPath: *logPath, stateDir: *stateDir, threshold: *threshold, limit: *limit,
-	}
-	return parsedCommand{
-		execNoStore: func(stdout, stderr io.Writer) error {
-			runPromptHook(action, isAgy, opts, stdin, stdout, stderr)
-			return nil
-		},
 	}, nil
 }
 
@@ -174,5 +182,8 @@ func decodePromptInput(isAgy bool, stdin io.Reader) (promptHookInput, error) {
 	if in.Cwd != "" {
 		workDirs = []string{in.Cwd}
 	}
-	return promptHookInput{prompt: in.Prompt, workDirs: workDirs, sessionDir: in.ScratchpadDir, sessionID: in.SessionID}, nil
+	return promptHookInput{
+		prompt: in.Prompt, workDirs: workDirs, sessionDir: in.ScratchpadDir,
+		sessionID: in.SessionID, transcriptPath: in.TranscriptPath,
+	}, nil
 }

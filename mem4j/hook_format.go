@@ -80,12 +80,25 @@ func formatScopeFlags(scopes []string) string {
 }
 
 func formatPromptContext(activeScopes []string, reminders []Reminder, statements []Statement, events []Event) string {
+	header := "다음은 사용자 공유 기억 저장소(mem4j)에서 현재 프롬프트와 관련해 조회한 기억이다.\n" +
+		"현재 프롬프트만 비교해 조회했으므로 현재 작업과 무관한 항목이 포함될 수 있다.\n"
+	return formatPromptBody(header, activeScopes, reminders, statements, events)
+}
+
+func formatAsyncPromptContext(activeScopes []string, query string, reminders []Reminder, statements []Statement, events []Event) string {
+	header := fmt.Sprintf(
+		"다음은 대화 맥락을 바탕으로 재작성한 질의로 사용자 공유 기억 저장소(mem4j)에서 추가 조회한 기억이다.\n재작성 질의: %s\n",
+		strings.TrimSpace(query),
+	)
+	return formatPromptBody(header, activeScopes, reminders, statements, events)
+}
+
+func formatPromptBody(header string, activeScopes []string, reminders []Reminder, statements []Statement, events []Event) string {
 	if len(reminders) == 0 && len(statements) == 0 && len(events) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("다음은 사용자 공유 기억 저장소(mem4j)에서 현재 프롬프트와 관련해 조회한 기억이다.\n")
-	b.WriteString("현재 프롬프트만 비교해 조회했으므로 현재 작업과 무관한 항목이 포함될 수 있다.\n")
+	b.WriteString(header)
 	if len(activeScopes) > 0 {
 		fmt.Fprintf(&b, "활성 스코프: %s\n", strings.Join(activeScopes, ", "))
 	}
