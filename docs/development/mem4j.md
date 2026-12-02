@@ -80,7 +80,9 @@
     - `--output-format json`과 `--json-schema`로 `keep`(유지할 번호 배열)과 `rewrite`(불리언)를 받는다.
     - 판정이 실패하거나 시간 초과하면 장애 허용 규칙에 따라 후보 전체를 필터 없이 주입하고 재작성하지 않는다.
   - 상태 파일에는 실제로 주입된 키만 기록한다.
-  - `rewrite`가 참이고 메인 모델을 알 수 있으면 상태 파일 옆에 작업 파일(`mem4j-rewrite-job-*.json`)을 쓴다.
+  - `rewrite`가 참이고 메인 모델을 알 수 있으며 `config.json`에 `"rewriteWorker": true`가 설정된 경우에만 재작성 워커를 시작한다.
+    - `rewriteWorker`의 기본값은 거짓이며, 비활성 상태에서도 판정 모델 필터링과 `hook.log`의 `rewrite` 기록은 그대로 유지한다.
+    - 상태 파일 옆에 작업 파일(`mem4j-rewrite-job-*.json`)을 생성한다.
     - 숨김 서브커맨드 `mem4j hook claude-rewrite-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
     - Windows에서는 `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`으로, 그 외 OS에서는 `Setsid`로 실행한다.
       - `DETACHED_PROCESS`는 콘솔이 없어 자식 콘솔 프로세스마다 콘솔 창이 화면에 열리므로 사용하지 않는다.
@@ -98,8 +100,8 @@
     - 잠금 획득에 실패하면 잠금 없이 읽은 상태로 필터링해 출력한다.
   - `claude-user-prompt`는 새 턴을 시작할 때 이전 턴에서 남은 `mem4j-async-recall.json`을 삭제한다.
   - 추후 실사용 분석을 위해 `hook.log`에 판정과 워커 실행 내역을 기록한다.
-    - `claude-user-prompt`: `judgeCandidates`, `judgeKept`, `judgeDropped`, `rewrite`, `workerStarted`, `judgeMs`
-    - `claude-rewrite-worker`: `rewrittenQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `rewriteMs`, `recallMs`, `judgeMs`
+    - `claude-user-prompt`: `judgeCandidates`, `judgeKept`, `judgeDropped`, `rewrite`, `workerStarted`, `judgeMs`, `judgeTokens`, `judgeCostUsd`
+    - `claude-rewrite-worker`: `rewrittenQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `rewriteMs`, `rewriteTokens`, `recallMs`, `judgeMs`, `judgeTokens`, `judgeCostUsd`
 - Claude Code 갈무리 워커와 갈무리 선별 모델
   - `claude-stop`만 턴 기록을 저장하고, `claude-pre-compact`와 `claude-session-end`는 턴을 기록하지 않고 워커만 시작한다.
   - 메인 모델 계열이 `opus` 또는 `fable`일 때에만 작업 파일(`mem4j-gather-job-<트리거>-*.json`)을 생성한다.
@@ -127,7 +129,7 @@
   - `claude-user-prompt`는 알림 파일과 같은 방식으로 보류 파일을 소비해 알림 블록에 함께 넣으며, 짧은 프롬프트에서도 전달한다.
   - `hook.log`에 갈무리 실행 내역을 기록한다.
     - `claude-stop`, `claude-pre-compact`, `claude-session-end`: `workerStarted`
-    - `claude-gather-worker`: `trigger`, `gate`, `gateMs`, `queued`, `turnRange`, `changeCount`, `proposalCount`, `gatherMs`
+    - `claude-gather-worker`: `trigger`, `gate`, `gateMs`, `gateTokens`, `gateCostUsd`, `queued`, `turnRange`, `changeCount`, `proposalCount`, `gatherMs`, `gatherTokens`
 
 ## 워커 세션 분기
 
@@ -143,6 +145,13 @@
   - `--tools`로 도구를 지정하거나 `--settings`로 `PreToolUse` 훅을 추가하면 캐시가 유지된다.
   - `--disallowedTools`나 `permissions.deny`로 도구를 금지하면 캐시가 무효화된다.
 - 분기 세션에서도 메인 세션과 같은 훅이 실행된다.
+- `claude -p --output-format json`의 토큰과 비용 필드는 분기 여부에 따라 범위가 다르다.
+  - 분기 호출의 `total_cost_usd`와 `modelUsage`에는 원본 세션의 누적 사용량이 포함된다.
+  - 최상위 `usage` 객체의 네 토큰 필드만 이번 실행의 전체 API 호출 합계다.
+    - 필드는 `input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `output_tokens`다.
+  - `usage.iterations`는 마지막 API 호출만 포함하므로 사용하지 않는다.
+  - 비분기 호출(판정 모델, 갈무리 선별 모델)의 `total_cost_usd`는 해당 호출의 단독 비용이다.
+  - 분기 호출 로그에는 누적 비용을 빼고 최상위 `usage` 토큰만 기록하며, 비분기 호출에는 토큰과 `total_cost_usd`를 함께 기록한다.
 
 ## 훅 스모크 테스트
 

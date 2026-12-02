@@ -76,27 +76,27 @@ func GatherArgs(sessionID, model string) []string {
 	}
 }
 
-func ParseGatherGateOutput(raw []byte) (bool, error) {
-	payload, err := extractStructuredPayload(raw, "gather gate")
+func ParseGatherGateOutput(raw []byte) (bool, CallMetrics, error) {
+	payload, metrics, err := extractStructuredPayload(raw, "gather gate")
 	if err != nil {
-		return false, err
+		return false, metrics, err
 	}
 	var parsed struct {
 		Gather *bool `json:"gather"`
 	}
 	if err := json.Unmarshal(payload, &parsed); err != nil {
-		return false, fmt.Errorf("parse claude gather gate payload: %w", err)
+		return false, metrics, fmt.Errorf("parse claude gather gate payload: %w", err)
 	}
 	if parsed.Gather == nil {
-		return false, errors.New("claude gather gate output missing required fields")
+		return false, metrics, errors.New("claude gather gate output missing required fields")
 	}
-	return *parsed.Gather, nil
+	return *parsed.Gather, metrics, nil
 }
 
-func ParseGatherOutput(raw []byte) (GatherReport, error) {
-	payload, err := extractStructuredPayload(raw, "gather")
+func ParseGatherOutput(raw []byte) (GatherReport, CallMetrics, error) {
+	payload, metrics, err := extractStructuredPayload(raw, "gather")
 	if err != nil {
-		return GatherReport{}, err
+		return GatherReport{}, metrics, err
 	}
 	var parsed struct {
 		Changes              []string `json:"changes"`
@@ -112,15 +112,15 @@ func ParseGatherOutput(raw []byte) (GatherReport, error) {
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(payload, &parsed); err != nil {
-		return GatherReport{}, fmt.Errorf("parse claude gather payload: %w", err)
+		return GatherReport{}, metrics, fmt.Errorf("parse claude gather payload: %w", err)
 	}
 	if parsed.Changes == nil || parsed.InstructionProposals == nil || parsed.Usage == nil {
-		return GatherReport{}, errors.New("claude gather output missing required fields")
+		return GatherReport{}, metrics, errors.New("claude gather output missing required fields")
 	}
 	proposals := make([]InstructionProposal, 0, len(parsed.InstructionProposals))
 	for _, p := range parsed.InstructionProposals {
 		if p.Scopes == nil || p.Title == nil || p.Body == nil || p.Reason == nil {
-			return GatherReport{}, errors.New("claude gather proposal missing required fields")
+			return GatherReport{}, metrics, errors.New("claude gather proposal missing required fields")
 		}
 		proposals = append(proposals, InstructionProposal{
 			Scopes: p.Scopes,
@@ -132,7 +132,7 @@ func ParseGatherOutput(raw []byte) (GatherReport, error) {
 	usage := make([]TurnUsage, 0, len(parsed.Usage))
 	for _, u := range parsed.Usage {
 		if u.Turn == nil || u.UsedKeys == nil {
-			return GatherReport{}, errors.New("claude gather usage entry missing required fields")
+			return GatherReport{}, metrics, errors.New("claude gather usage entry missing required fields")
 		}
 		usage = append(usage, TurnUsage{Turn: *u.Turn, UsedKeys: u.UsedKeys})
 	}
@@ -140,31 +140,31 @@ func ParseGatherOutput(raw []byte) (GatherReport, error) {
 		Changes:              parsed.Changes,
 		InstructionProposals: proposals,
 		Usage:                usage,
-	}, nil
+	}, metrics, nil
 }
 
-func RunGatherGate(ctx context.Context, prompt, lastAssistantMsg string, injected []InjectedMemory) (bool, error) {
+func RunGatherGate(ctx context.Context, prompt, lastAssistantMsg string, injected []InjectedMemory) (bool, CallMetrics, error) {
 	runCtx, cancel := context.WithTimeout(ctx, GatherGateTimeout)
 	defer cancel()
 	out, err := runClaude(runCtx, GatherGateArgs(), BuildGatherGateInput(prompt, lastAssistantMsg, injected))
 	if err != nil {
-		return false, err
+		return false, CallMetrics{}, err
 	}
 	return ParseGatherGateOutput(out)
 }
 
-func RunGather(ctx context.Context, sessionID, model string, turns []GatherTurnInput) (GatherReport, error) {
+func RunGather(ctx context.Context, sessionID, model string, turns []GatherTurnInput) (GatherReport, CallMetrics, error) {
 	if strings.TrimSpace(sessionID) == "" {
-		return GatherReport{}, errors.New("session ID is required for gathering worker")
+		return GatherReport{}, CallMetrics{}, errors.New("session ID is required for gathering worker")
 	}
 	if strings.TrimSpace(model) == "" {
-		return GatherReport{}, errors.New("model is required for gathering worker")
+		return GatherReport{}, CallMetrics{}, errors.New("model is required for gathering worker")
 	}
 	runCtx, cancel := context.WithTimeout(ctx, GatherTimeout)
 	defer cancel()
 	out, err := runClaude(runCtx, GatherArgs(sessionID, model), BuildGatherInput(turns))
 	if err != nil {
-		return GatherReport{}, err
+		return GatherReport{}, CallMetrics{}, err
 	}
 	return ParseGatherOutput(out)
 }

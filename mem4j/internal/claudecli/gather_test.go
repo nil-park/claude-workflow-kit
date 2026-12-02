@@ -50,7 +50,7 @@ func TestParseGatherGateOutput(t *testing.T) {
 		{"fallback result", `{"is_error":false,"result":"{\"gather\":true}"}`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := ParseGatherGateOutput([]byte(tc.raw))
+			got, _, err := ParseGatherGateOutput([]byte(tc.raw))
 			if err != nil || got != tc.want {
 				t.Fatalf("got (%v, %v), want (%v, nil)", got, err, tc.want)
 			}
@@ -68,7 +68,7 @@ func TestParseGatherGateOutput(t *testing.T) {
 		{"null gather", `{"is_error":false,"structured_output":{"gather":null}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got, err := ParseGatherGateOutput([]byte(tc.raw)); err == nil {
+			if got, _, err := ParseGatherGateOutput([]byte(tc.raw)); err == nil {
 				t.Fatalf("expected error for %s, got %v", tc.name, got)
 			}
 		})
@@ -79,8 +79,9 @@ func TestParseGatherOutput(t *testing.T) {
 	validRaw := `{"is_error":false,"structured_output":{` +
 		`"changes":["Created statement: Windows console flag"],` +
 		`"instructionProposals":[{"scopes":["박광석","코드 작성"],"title":"Go 규칙","body":"200줄 이하","reason":"새 규칙"}],` +
-		`"usage":[{"turn":2,"usedKeys":["reminder:r1"]}]}}`
-	got, err := ParseGatherOutput([]byte(validRaw))
+		`"usage":[{"turn":2,"usedKeys":["reminder:r1"]}]},` +
+		`"usage":{"input_tokens":100,"cache_creation_input_tokens":200,"cache_read_input_tokens":5000,"output_tokens":300},"total_cost_usd":0.45}`
+	got, metrics, err := ParseGatherOutput([]byte(validRaw))
 	if err != nil {
 		t.Fatalf("ParseGatherOutput failed: %v", err)
 	}
@@ -90,9 +91,12 @@ func TestParseGatherOutput(t *testing.T) {
 	if got.InstructionProposals[0].Title != "Go 규칙" || got.Usage[0].Turn != 2 {
 		t.Fatalf("unexpected fields: %+v", got)
 	}
+	if metrics.Tokens != (TokenUsage{InputTokens: 100, CacheCreationInputTokens: 200, CacheReadInputTokens: 5000, OutputTokens: 300}) {
+		t.Fatalf("unexpected gather metrics: %+v", metrics)
+	}
 
 	fallbackRaw := `{"is_error":false,"result":"{\"changes\":[],\"instructionProposals\":[],\"usage\":[]}"}`
-	if _, err := ParseGatherOutput([]byte(fallbackRaw)); err != nil {
+	if _, _, err := ParseGatherOutput([]byte(fallbackRaw)); err != nil {
 		t.Fatalf("fallback parse failed: %v", err)
 	}
 
@@ -107,7 +111,7 @@ func TestParseGatherOutput(t *testing.T) {
 		{"null changes", `{"is_error":false,"structured_output":{"changes":null,"instructionProposals":[],"usage":[]}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if rep, err := ParseGatherOutput([]byte(tc.raw)); err == nil {
+			if rep, _, err := ParseGatherOutput([]byte(tc.raw)); err == nil {
 				t.Fatalf("expected error for %s, got %+v", tc.name, rep)
 			}
 		})

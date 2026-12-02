@@ -11,8 +11,8 @@ import (
 	"github.com/nil-park/claude-workflow-kit/mem4j/internal/claudecli"
 )
 
-type gatherGateFunc func(ctx context.Context, prompt, lastAssistantMsg string, injected []claudecli.InjectedMemory) (bool, error)
-type gatherRunFunc func(ctx context.Context, sessionID, model string, turns []claudecli.GatherTurnInput) (claudecli.GatherReport, error)
+type gatherGateFunc func(ctx context.Context, prompt, lastAssistantMsg string, injected []claudecli.InjectedMemory) (bool, claudecli.CallMetrics, error)
+type gatherRunFunc func(ctx context.Context, sessionID, model string, turns []claudecli.GatherTurnInput) (claudecli.GatherReport, claudecli.CallMetrics, error)
 
 func parseGatherWorkerHook(args []string) (parsedCommand, error) {
 	if len(args) != 1 || args[0] == "" {
@@ -59,8 +59,10 @@ func runGatherWorker(
 ) {
 	if job.Trigger == "stop" {
 		gateStart := time.Now()
-		approved, err := gateFn(ctx, job.Prompt, job.LastAssistantMessage, toClaudeInjected(job.InjectedItems))
+		approved, gateMetrics, err := gateFn(ctx, job.Prompt, job.LastAssistantMessage, toClaudeInjected(job.InjectedItems))
 		entry.GateMs = time.Since(gateStart).Milliseconds()
+		entry.GateTokens = tokenUsageFromCLI(gateMetrics.Tokens)
+		entry.GateCostUSD = gateMetrics.CostUSD
 		if err != nil {
 			logWorkerError(entry, stderr, err)
 			return
@@ -157,8 +159,9 @@ func executeGatherPass(ctx context.Context, job gatherJob, gatherFn gatherRunFun
 		})
 	}
 	gatherStart := time.Now()
-	report, err := gatherFn(ctx, job.SessionID, job.ModelAlias, inputs)
+	report, gatherMetrics, err := gatherFn(ctx, job.SessionID, job.ModelAlias, inputs)
 	entry.GatherMs += time.Since(gatherStart).Milliseconds()
+	addTokenUsage(&entry.GatherTokens, gatherMetrics.Tokens)
 	if err != nil {
 		return false, err
 	}

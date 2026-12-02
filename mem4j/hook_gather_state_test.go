@@ -168,7 +168,7 @@ func TestGatherWorkerRefreshesLockMtimeBetweenPasses(t *testing.T) {
 
 	lockPath := gatherLockPathForState(statePath)
 	passes := 0
-	gatherFn := func(context.Context, string, string, []claudecli.GatherTurnInput) (claudecli.GatherReport, error) {
+	gatherFn := func(context.Context, string, string, []claudecli.GatherTurnInput) (claudecli.GatherReport, claudecli.CallMetrics, error) {
 		passes++
 		if passes == 1 {
 			old := time.Now().Add(-2 * time.Hour)
@@ -180,7 +180,7 @@ func TestGatherWorkerRefreshesLockMtimeBetweenPasses(t *testing.T) {
 		} else if _, acquired, err := tryAcquireGatherLock(statePath, time.Hour); err != nil || acquired {
 			t.Fatalf("expected refreshed lock to remain held on pass 2, acquired=%v err=%v", acquired, err)
 		}
-		return claudecli.GatherReport{Changes: []string{}, InstructionProposals: []claudecli.InstructionProposal{}, Usage: []claudecli.TurnUsage{}}, nil
+		return claudecli.GatherReport{Changes: []string{}, InstructionProposals: []claudecli.InstructionProposal{}, Usage: []claudecli.TurnUsage{}}, claudecli.CallMetrics{}, nil
 	}
 	var entry hookLogEntry
 	var stderr bytes.Buffer

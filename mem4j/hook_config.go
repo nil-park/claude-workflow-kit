@@ -13,8 +13,9 @@ import (
 )
 
 type hookConfig struct {
-	Scopes     []string            `json:"scopes"`
-	Workspaces map[string][]string `json:"workspaces"`
+	Scopes        []string            `json:"scopes"`
+	Workspaces    map[string][]string `json:"workspaces"`
+	RewriteWorker bool                `json:"rewriteWorker,omitempty"`
 }
 
 func defaultMem4jDir() (string, error) {

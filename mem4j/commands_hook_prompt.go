@@ -151,7 +151,7 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 	}
 }
 
-func resolvePromptScopes(configPath string, stateScopes, workDirs []string, entry *hookLogEntry, stderr io.Writer) []string {
+func resolvePromptConfigAndScopes(configPath string, stateScopes, workDirs []string, entry *hookLogEntry, stderr io.Writer) (hookConfig, []string) {
 	cfg, cfgErr := loadHookConfig(configPath)
 	if cfgErr != nil && !errors.Is(cfgErr, os.ErrNotExist) {
 		entry.Status = "error"
@@ -160,6 +160,11 @@ func resolvePromptScopes(configPath string, stateScopes, workDirs []string, entr
 	}
 	activeScopes := mergeScopeSlices(stateScopes, resolveConfiguredScopes(cfg, workDirs))
 	entry.ActiveScopes = activeScopes
+	return cfg, activeScopes
+}
+
+func resolvePromptScopes(configPath string, stateScopes, workDirs []string, entry *hookLogEntry, stderr io.Writer) []string {
+	_, activeScopes := resolvePromptConfigAndScopes(configPath, stateScopes, workDirs, entry, stderr)
 	return activeScopes
 }
 

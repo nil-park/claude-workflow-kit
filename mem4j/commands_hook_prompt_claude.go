@@ -52,7 +52,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		return
 	}
 
-	activeScopes := resolvePromptScopes(opts.configPath, st.Scopes, in.workDirs, entry, stderr)
+	cfg, activeScopes := resolvePromptConfigAndScopes(opts.configPath, st.Scopes, in.workDirs, entry, stderr)
 
 	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
 	defer cancel()
@@ -81,6 +81,8 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 
 	outcome, judgeErr := runJudgeFilter(context.Background(), in.prompt, activeScopes, newS, newE, claudecli.RunJudge)
 	entry.JudgeMs = outcome.judgeMs
+	entry.JudgeTokens = tokenUsageFromCLI(outcome.metrics.Tokens)
+	entry.JudgeCostUSD = outcome.metrics.CostUSD
 	entry.JudgeCandidates = outcome.candidateKeys
 	entry.JudgeKept = outcome.keptKeys
 	entry.JudgeDropped = outcome.droppedKeys
@@ -103,7 +105,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		}
 	}
 
-	if outcome.rewrite {
+	if shouldStartRewriteWorker(cfg, outcome.rewrite) {
 		launchRewriteWorker(opts, in, statePath, st, activeScopes, entry, stderr)
 	}
 
@@ -114,6 +116,10 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		appendEntryError(entry, err)
 		fmt.Fprintln(stderr, "mem4j hook:", err)
 	}
+}
+
+func shouldStartRewriteWorker(cfg hookConfig, judgeRewrite bool) bool {
+	return cfg.RewriteWorker && judgeRewrite
 }
 
 func launchRewriteWorker(opts hookOptions, in promptHookInput, statePath string, st sessionState, activeScopes []string, entry *hookLogEntry, stderr io.Writer) {

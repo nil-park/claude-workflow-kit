@@ -7,7 +7,7 @@ import (
 	"github.com/nil-park/claude-workflow-kit/mem4j/internal/claudecli"
 )
 
-type judgeFunc func(ctx context.Context, prompt string, activeScopes []string, candidates []claudecli.JudgeCandidate) (claudecli.JudgeResult, error)
+type judgeFunc func(ctx context.Context, prompt string, activeScopes []string, candidates []claudecli.JudgeCandidate) (claudecli.JudgeResult, claudecli.CallMetrics, error)
 
 type judgeOutcome struct {
 	keptStatements []Statement
@@ -17,6 +17,7 @@ type judgeOutcome struct {
 	droppedKeys    []string
 	rewrite        bool
 	judgeMs        int64
+	metrics        claudecli.CallMetrics
 }
 
 func buildJudgeCandidates(statements []Statement, events []Event) ([]claudecli.JudgeCandidate, []string) {
@@ -98,7 +99,7 @@ func runJudgeFilter(
 ) (judgeOutcome, error) {
 	candidates, candidateKeys := buildJudgeCandidates(statements, events)
 	start := time.Now()
-	res, err := judgeFn(ctx, prompt, activeScopes, candidates)
+	res, metrics, err := judgeFn(ctx, prompt, activeScopes, candidates)
 	elapsed := time.Since(start).Milliseconds()
 	if err != nil {
 		return judgeOutcome{
@@ -108,6 +109,7 @@ func runJudgeFilter(
 			keptKeys:       candidateKeys,
 			rewrite:        false,
 			judgeMs:        elapsed,
+			metrics:        metrics,
 		}, err
 	}
 	keptS, keptE, keptKeys, droppedKeys := applyJudgeKeep(statements, events, res.Keep)
@@ -119,6 +121,7 @@ func runJudgeFilter(
 		droppedKeys:    droppedKeys,
 		rewrite:        res.Rewrite,
 		judgeMs:        elapsed,
+		metrics:        metrics,
 	}, nil
 }
 

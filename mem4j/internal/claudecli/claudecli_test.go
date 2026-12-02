@@ -67,7 +67,7 @@ func TestParseJudgeOutput(t *testing.T) {
 	}
 	for _, tc := range validCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := ParseJudgeOutput([]byte(tc.raw))
+			got, _, err := ParseJudgeOutput([]byte(tc.raw))
 			if err != nil {
 				t.Fatalf("ParseJudgeOutput failed: %v", err)
 			}
@@ -92,7 +92,7 @@ func TestParseJudgeOutput(t *testing.T) {
 	}
 	for _, tc := range invalidCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got, err := ParseJudgeOutput([]byte(tc.raw)); err == nil {
+			if got, _, err := ParseJudgeOutput([]byte(tc.raw)); err == nil {
 				t.Fatalf("expected error for %s, got %+v", tc.name, got)
 			}
 		})
@@ -100,15 +100,35 @@ func TestParseJudgeOutput(t *testing.T) {
 }
 
 func TestParseRewriteOutput(t *testing.T) {
-	got, err := ParseRewriteOutput([]byte(`{"type":"result","is_error":false,"result":"  mem4j state lock retry on Windows  \n"}`))
+	got, metrics, err := ParseRewriteOutput([]byte(`{"type":"result","is_error":false,"result":"  mem4j state lock retry on Windows  \n","usage":{"input_tokens":10,"cache_creation_input_tokens":20,"cache_read_input_tokens":300,"output_tokens":15},"total_cost_usd":0.12}`))
 	if err != nil || got != "mem4j state lock retry on Windows" {
 		t.Fatalf("got (%q, %v), want trimmed query", got, err)
 	}
-	if _, err := ParseRewriteOutput([]byte(`{"is_error":true,"result":"failed"}`)); err == nil {
+	if metrics.Tokens != (TokenUsage{InputTokens: 10, CacheCreationInputTokens: 20, CacheReadInputTokens: 300, OutputTokens: 15}) || metrics.CostUSD != 0.12 {
+		t.Fatalf("unexpected metrics: %+v", metrics)
+	}
+	if _, _, err := ParseRewriteOutput([]byte(`{"is_error":true,"result":"failed"}`)); err == nil {
 		t.Fatal("expected error when is_error is true")
 	}
-	if _, err := ParseRewriteOutput([]byte(`{bad`)); err == nil {
+	if _, _, err := ParseRewriteOutput([]byte(`{bad`)); err == nil {
 		t.Fatal("expected error on malformed JSON")
+	}
+}
+
+func TestParseEnvelopeUsagePresentAbsentAndError(t *testing.T) {
+	_, absent, err := ParseJudgeOutput([]byte(`{"is_error":false,"structured_output":{"keep":[],"rewrite":false}}`))
+	if err != nil || !absent.Tokens.IsZero() || absent.CostUSD != 0 {
+		t.Fatalf("absent usage: metrics=%+v err=%v", absent, err)
+	}
+
+	_, errMetrics, err := ParseJudgeOutput([]byte(`{"is_error":true,"result":"rate limit","usage":{"input_tokens":50,"output_tokens":5},"total_cost_usd":0.002}`))
+	if err == nil || errMetrics.Tokens.InputTokens != 50 || errMetrics.Tokens.OutputTokens != 5 || errMetrics.CostUSD != 0.002 {
+		t.Fatalf("error envelope usage: metrics=%+v err=%v", errMetrics, err)
+	}
+
+	_, badPayload, err := ParseJudgeOutput([]byte(`{"is_error":false,"structured_output":{},"usage":{"input_tokens":40,"cache_read_input_tokens":120,"output_tokens":8},"total_cost_usd":0.0015}`))
+	if err == nil || badPayload.Tokens.InputTokens != 40 || badPayload.Tokens.CacheReadInputTokens != 120 || badPayload.CostUSD != 0.0015 {
+		t.Fatalf("bad payload usage: metrics=%+v err=%v", badPayload, err)
 	}
 }
 

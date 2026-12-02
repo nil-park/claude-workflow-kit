@@ -32,30 +32,49 @@ func TestGatherWorkerQueuesWhenLockedAndConsumesRerunMark(t *testing.T) {
 	var entry hookLogEntry
 	var stderr bytes.Buffer
 	job := gatherJob{Trigger: "stop", SessionID: "sess-q", StatePath: statePath, ModelAlias: "opus", TurnsDir: turnsDir}
-	approveGate := func(context.Context, string, string, []claudecli.InjectedMemory) (bool, error) { return true, nil }
-	noopGather := func(context.Context, string, string, []claudecli.GatherTurnInput) (claudecli.GatherReport, error) {
+	approveGate := func(context.Context, string, string, []claudecli.InjectedMemory) (bool, claudecli.CallMetrics, error) {
+		return true, claudecli.CallMetrics{
+			Tokens:  claudecli.TokenUsage{InputTokens: 20, CacheReadInputTokens: 100, OutputTokens: 4},
+			CostUSD: 0.0008,
+		}, nil
+	}
+	noopGather := func(context.Context, string, string, []claudecli.GatherTurnInput) (claudecli.GatherReport, claudecli.CallMetrics, error) {
 		t.Fatal("gather should not run while locked")
-		return claudecli.GatherReport{}, nil
+		return claudecli.GatherReport{}, claudecli.CallMetrics{}, nil
 	}
 	runGatherWorker(context.Background(), job, approveGate, noopGather, time.Hour, &entry, &stderr)
 	if !entry.Queued || !hasGatherRerunMark(statePath) {
 		t.Fatalf("expected queued=true and rerun mark set, got entry=%+v", entry)
 	}
+	if entry.GateTokens == nil || entry.GateTokens.Input != 20 || entry.GateCostUSD != 0.0008 {
+		t.Fatalf("expected gate token/cost logged, got %+v", entry)
+	}
 	unlock()
 
 	calls := 0
-	rerunGather := func(_ context.Context, _, _ string, turns []claudecli.GatherTurnInput) (claudecli.GatherReport, error) {
+	rerunGather := func(_ context.Context, _, _ string, turns []claudecli.GatherTurnInput) (claudecli.GatherReport, claudecli.CallMetrics, error) {
 		calls++
 		if calls == 1 {
 			_ = appendTurnRecord(turnsPath, turnRecord{Turn: 2, Prompt: "second"})
 			_ = setGatherRerunMark(statePath)
+			return claudecli.GatherReport{Changes: []string{"saved turn"}, Usage: []claudecli.TurnUsage{{Turn: turns[0].Turn, UsedKeys: []string{}}}}, claudecli.CallMetrics{
+				Tokens:  claudecli.TokenUsage{InputTokens: 10, CacheCreationInputTokens: 50, CacheReadInputTokens: 400, OutputTokens: 30},
+				CostUSD: 0.99,
+			}, nil
 		}
-		return claudecli.GatherReport{Changes: []string{"saved turn"}, Usage: []claudecli.TurnUsage{{Turn: turns[0].Turn, UsedKeys: []string{}}}}, nil
+		return claudecli.GatherReport{Changes: []string{"saved turn"}, Usage: []claudecli.TurnUsage{{Turn: turns[0].Turn, UsedKeys: []string{}}}}, claudecli.CallMetrics{
+			Tokens:  claudecli.TokenUsage{InputTokens: 15, CacheCreationInputTokens: 25, CacheReadInputTokens: 600, OutputTokens: 45},
+			CostUSD: 1.50,
+		}, nil
 	}
 	var entry2 hookLogEntry
 	runGatherWorker(context.Background(), job, approveGate, rerunGather, time.Hour, &entry2, &stderr)
 	if calls != 2 || entry2.TurnRange != "1..2" || entry2.ChangeCount != 2 {
 		t.Fatalf("expected 2 passes covering 1..2, got calls=%d entry=%+v", calls, entry2)
+	}
+	wantTokens := hookTokenUsage{Input: 25, CacheCreation: 75, CacheRead: 1000, Output: 75}
+	if entry2.GatherTokens == nil || *entry2.GatherTokens != wantTokens {
+		t.Fatalf("expected summed GatherTokens %+v, got %+v", wantTokens, entry2.GatherTokens)
 	}
 }
 
@@ -74,7 +93,7 @@ func TestGatherWorkerSkipsNotifAndPendingWhenSessionEnded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fakeGather := func(context.Context, string, string, []claudecli.GatherTurnInput) (claudecli.GatherReport, error) {
+	fakeGather := func(context.Context, string, string, []claudecli.GatherTurnInput) (claudecli.GatherReport, claudecli.CallMetrics, error) {
 		return claudecli.GatherReport{
 			Changes: []string{"stored fact"},
 			InstructionProposals: []claudecli.InstructionProposal{
@@ -84,7 +103,7 @@ func TestGatherWorkerSkipsNotifAndPendingWhenSessionEnded(t *testing.T) {
 				{Turn: 1, UsedKeys: []string{"statement:s1"}},
 				{Turn: 2, UsedKeys: []string{"statement:s2"}},
 			},
-		}, nil
+		}, claudecli.CallMetrics{}, nil
 	}
 	var entry hookLogEntry
 	var stderr bytes.Buffer
