@@ -136,6 +136,20 @@ func typedKeysForItems(reminders []Reminder, statements []Statement, events []Ev
 	return keys
 }
 
+func injectedItemsForItems(reminders []Reminder, statements []Statement, events []Event) []injectedItem {
+	items := make([]injectedItem, 0, len(reminders)+len(statements)+len(events))
+	for _, r := range reminders {
+		items = append(items, injectedItem{Kind: "reminder", Title: r.Title, Body: r.Body})
+	}
+	for _, s := range statements {
+		items = append(items, injectedItem{Kind: "statement", Title: s.Title, Body: s.Body})
+	}
+	for _, e := range events {
+		items = append(items, injectedItem{Kind: "event", Title: e.Title, Body: e.Body})
+	}
+	return items
+}
+
 func boolPtr(v bool) *bool {
 	return &v
 }

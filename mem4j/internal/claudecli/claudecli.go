@@ -56,15 +56,14 @@ func RewriteArgs(sessionID, model string) []string {
 	}
 }
 
-func ParseJudgeOutput(raw []byte) (JudgeResult, error) {
+func extractStructuredPayload(raw []byte, label string) ([]byte, error) {
 	var env cliEnvelope
 	if err := json.Unmarshal(bytes.TrimSpace(raw), &env); err != nil {
-		return JudgeResult{}, fmt.Errorf("parse claude judge envelope: %w", err)
+		return nil, fmt.Errorf("parse claude %s envelope: %w", label, err)
 	}
 	if env.IsError {
-		return JudgeResult{}, fmt.Errorf("claude judge returned error: %s", strings.TrimSpace(env.Result))
+		return nil, fmt.Errorf("claude %s returned error: %s", label, strings.TrimSpace(env.Result))
 	}
-
 	payload := bytes.TrimSpace(env.StructuredOutput)
 	if len(payload) == 0 || bytes.Equal(payload, []byte("null")) {
 		if trimmed := strings.TrimSpace(env.Result); trimmed != "" {
@@ -72,9 +71,16 @@ func ParseJudgeOutput(raw []byte) (JudgeResult, error) {
 		}
 	}
 	if len(payload) == 0 {
-		return JudgeResult{}, errors.New("claude judge output missing structured_output")
+		return nil, fmt.Errorf("claude %s output missing structured_output", label)
 	}
+	return payload, nil
+}
 
+func ParseJudgeOutput(raw []byte) (JudgeResult, error) {
+	payload, err := extractStructuredPayload(raw, "judge")
+	if err != nil {
+		return JudgeResult{}, err
+	}
 	var parsed struct {
 		Keep    []int `json:"keep"`
 		Rewrite *bool `json:"rewrite"`

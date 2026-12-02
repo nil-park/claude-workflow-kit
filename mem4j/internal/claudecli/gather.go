@@ -1,0 +1,170 @@
+package claudecli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+const (
+	GatherGateTimeout = 20 * time.Second
+	GatherTimeout     = 15 * time.Minute
+
+	GatherGateSchema   = `{"type":"object","properties":{"gather":{"type":"boolean"}},"required":["gather"],"additionalProperties":false}`
+	GatherReportSchema = `{"type":"object","properties":{"changes":{"type":"array","items":{"type":"string"}},"instructionProposals":{"type":"array","items":{"type":"object","properties":{"scopes":{"type":"array","items":{"type":"string"}},"title":{"type":"string"},"body":{"type":"string"},"reason":{"type":"string"}},"required":["scopes","title","body","reason"],"additionalProperties":false}},"usage":{"type":"array","items":{"type":"object","properties":{"turn":{"type":"integer"},"usedKeys":{"type":"array","items":{"type":"string"}}},"required":["turn","usedKeys"],"additionalProperties":false}}},"required":["changes","instructionProposals","usage"],"additionalProperties":false}`
+)
+
+type InjectedMemory struct {
+	Kind  string
+	Title string
+	Body  string
+}
+
+type GatherTurnInput struct {
+	Turn         int
+	Prompt       string
+	InjectedKeys []string
+}
+
+type InstructionProposal struct {
+	Scopes []string `json:"scopes"`
+	Title  string   `json:"title"`
+	Body   string   `json:"body"`
+	Reason string   `json:"reason"`
+}
+
+type TurnUsage struct {
+	Turn     int      `json:"turn"`
+	UsedKeys []string `json:"usedKeys"`
+}
+
+type GatherReport struct {
+	Changes              []string              `json:"changes"`
+	InstructionProposals []InstructionProposal `json:"instructionProposals"`
+	Usage                []TurnUsage           `json:"usage"`
+}
+
+func GatherGateArgs() []string {
+	return []string{
+		"-p",
+		"--model", "haiku",
+		"--no-session-persistence",
+		"--strict-mcp-config",
+		"--settings", DisableAllHooksSettings,
+		"--tools", "",
+		"--output-format", "json",
+		"--json-schema", GatherGateSchema,
+	}
+}
+
+func GatherArgs(sessionID, model string) []string {
+	return []string{
+		"-p",
+		"--resume", sessionID,
+		"--fork-session",
+		"--model", model,
+		"--no-session-persistence",
+		"--settings", DisableAllHooksSettings,
+		"--tools", "Bash",
+		"--allowedTools", "Bash(mem4j *)",
+		"--permission-mode", "dontAsk",
+		"--output-format", "json",
+		"--json-schema", GatherReportSchema,
+	}
+}
+
+func ParseGatherGateOutput(raw []byte) (bool, error) {
+	payload, err := extractStructuredPayload(raw, "gather gate")
+	if err != nil {
+		return false, err
+	}
+	var parsed struct {
+		Gather *bool `json:"gather"`
+	}
+	if err := json.Unmarshal(payload, &parsed); err != nil {
+		return false, fmt.Errorf("parse claude gather gate payload: %w", err)
+	}
+	if parsed.Gather == nil {
+		return false, errors.New("claude gather gate output missing required fields")
+	}
+	return *parsed.Gather, nil
+}
+
+func ParseGatherOutput(raw []byte) (GatherReport, error) {
+	payload, err := extractStructuredPayload(raw, "gather")
+	if err != nil {
+		return GatherReport{}, err
+	}
+	var parsed struct {
+		Changes              []string `json:"changes"`
+		InstructionProposals []struct {
+			Scopes []string `json:"scopes"`
+			Title  *string  `json:"title"`
+			Body   *string  `json:"body"`
+			Reason *string  `json:"reason"`
+		} `json:"instructionProposals"`
+		Usage []struct {
+			Turn     *int     `json:"turn"`
+			UsedKeys []string `json:"usedKeys"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(payload, &parsed); err != nil {
+		return GatherReport{}, fmt.Errorf("parse claude gather payload: %w", err)
+	}
+	if parsed.Changes == nil || parsed.InstructionProposals == nil || parsed.Usage == nil {
+		return GatherReport{}, errors.New("claude gather output missing required fields")
+	}
+	proposals := make([]InstructionProposal, 0, len(parsed.InstructionProposals))
+	for _, p := range parsed.InstructionProposals {
+		if p.Scopes == nil || p.Title == nil || p.Body == nil || p.Reason == nil {
+			return GatherReport{}, errors.New("claude gather proposal missing required fields")
+		}
+		proposals = append(proposals, InstructionProposal{
+			Scopes: p.Scopes,
+			Title:  *p.Title,
+			Body:   *p.Body,
+			Reason: *p.Reason,
+		})
+	}
+	usage := make([]TurnUsage, 0, len(parsed.Usage))
+	for _, u := range parsed.Usage {
+		if u.Turn == nil || u.UsedKeys == nil {
+			return GatherReport{}, errors.New("claude gather usage entry missing required fields")
+		}
+		usage = append(usage, TurnUsage{Turn: *u.Turn, UsedKeys: u.UsedKeys})
+	}
+	return GatherReport{
+		Changes:              parsed.Changes,
+		InstructionProposals: proposals,
+		Usage:                usage,
+	}, nil
+}
+
+func RunGatherGate(ctx context.Context, prompt, lastAssistantMsg string, injected []InjectedMemory) (bool, error) {
+	runCtx, cancel := context.WithTimeout(ctx, GatherGateTimeout)
+	defer cancel()
+	out, err := runClaude(runCtx, GatherGateArgs(), BuildGatherGateInput(prompt, lastAssistantMsg, injected))
+	if err != nil {
+		return false, err
+	}
+	return ParseGatherGateOutput(out)
+}
+
+func RunGather(ctx context.Context, sessionID, model string, turns []GatherTurnInput) (GatherReport, error) {
+	if strings.TrimSpace(sessionID) == "" {
+		return GatherReport{}, errors.New("session ID is required for gathering worker")
+	}
+	if strings.TrimSpace(model) == "" {
+		return GatherReport{}, errors.New("model is required for gathering worker")
+	}
+	runCtx, cancel := context.WithTimeout(ctx, GatherTimeout)
+	defer cancel()
+	out, err := runClaude(runCtx, GatherArgs(sessionID, model), BuildGatherInput(turns))
+	if err != nil {
+		return GatherReport{}, err
+	}
+	return ParseGatherOutput(out)
+}

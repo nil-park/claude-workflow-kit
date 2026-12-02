@@ -1,0 +1,135 @@
+package claudecli
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestGatherGateAndGatherArgs(t *testing.T) {
+	wantGate := []string{
+		"-p",
+		"--model", "haiku",
+		"--no-session-persistence",
+		"--strict-mcp-config",
+		"--settings", DisableAllHooksSettings,
+		"--tools", "",
+		"--output-format", "json",
+		"--json-schema", GatherGateSchema,
+	}
+	if got := GatherGateArgs(); !slices.Equal(got, wantGate) {
+		t.Fatalf("GatherGateArgs() =\n  %v\nwant:\n  %v", got, wantGate)
+	}
+
+	wantGather := []string{
+		"-p",
+		"--resume", "sess-9",
+		"--fork-session",
+		"--model", "opus",
+		"--no-session-persistence",
+		"--settings", DisableAllHooksSettings,
+		"--tools", "Bash",
+		"--allowedTools", "Bash(mem4j *)",
+		"--permission-mode", "dontAsk",
+		"--output-format", "json",
+		"--json-schema", GatherReportSchema,
+	}
+	if got := GatherArgs("sess-9", "opus"); !slices.Equal(got, wantGather) {
+		t.Fatalf("GatherArgs() =\n  %v\nwant:\n  %v", got, wantGather)
+	}
+}
+
+func TestParseGatherGateOutput(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{"approve", `{"is_error":false,"structured_output":{"gather":true}}`, true},
+		{"reject", `{"is_error":false,"structured_output":{"gather":false}}`, false},
+		{"fallback result", `{"is_error":false,"result":"{\"gather\":true}"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseGatherGateOutput([]byte(tc.raw))
+			if err != nil || got != tc.want {
+				t.Fatalf("got (%v, %v), want (%v, nil)", got, err, tc.want)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name string
+		raw  string
+	}{
+		{"empty", ``},
+		{"malformed", `{bad`},
+		{"is_error", `{"is_error":true,"result":"quota exceeded","structured_output":{"gather":true}}`},
+		{"missing gather", `{"is_error":false,"structured_output":{}}`},
+		{"null gather", `{"is_error":false,"structured_output":{"gather":null}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := ParseGatherGateOutput([]byte(tc.raw)); err == nil {
+				t.Fatalf("expected error for %s, got %v", tc.name, got)
+			}
+		})
+	}
+}
+
+func TestParseGatherOutput(t *testing.T) {
+	validRaw := `{"is_error":false,"structured_output":{` +
+		`"changes":["Created statement: Windows console flag"],` +
+		`"instructionProposals":[{"scopes":["박광석","코드 작성"],"title":"Go 규칙","body":"200줄 이하","reason":"새 규칙"}],` +
+		`"usage":[{"turn":2,"usedKeys":["reminder:r1"]}]}}`
+	got, err := ParseGatherOutput([]byte(validRaw))
+	if err != nil {
+		t.Fatalf("ParseGatherOutput failed: %v", err)
+	}
+	if len(got.Changes) != 1 || len(got.InstructionProposals) != 1 || len(got.Usage) != 1 {
+		t.Fatalf("unexpected report: %+v", got)
+	}
+	if got.InstructionProposals[0].Title != "Go 규칙" || got.Usage[0].Turn != 2 {
+		t.Fatalf("unexpected fields: %+v", got)
+	}
+
+	fallbackRaw := `{"is_error":false,"result":"{\"changes\":[],\"instructionProposals\":[],\"usage\":[]}"}`
+	if _, err := ParseGatherOutput([]byte(fallbackRaw)); err != nil {
+		t.Fatalf("fallback parse failed: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		raw  string
+	}{
+		{"is_error", `{"is_error":true,"result":"failed"}`},
+		{"missing usage", `{"is_error":false,"structured_output":{"changes":[],"instructionProposals":[]}}`},
+		{"missing proposal reason", `{"is_error":false,"structured_output":{"changes":[],"instructionProposals":[{"scopes":["a"],"title":"t","body":"b"}],"usage":[]}}`},
+		{"missing usage turn", `{"is_error":false,"structured_output":{"changes":[],"instructionProposals":[],"usage":[{"usedKeys":[]}]}}`},
+		{"null changes", `{"is_error":false,"structured_output":{"changes":null,"instructionProposals":[],"usage":[]}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if rep, err := ParseGatherOutput([]byte(tc.raw)); err == nil {
+				t.Fatalf("expected error for %s, got %+v", tc.name, rep)
+			}
+		})
+	}
+}
+
+func TestBuildGatherGateAndGatherInputs(t *testing.T) {
+	gateIn := BuildGatherGateInput("이거 고쳐줘", "CREATE_NO_WINDOW로 바꿨습니다.", []InjectedMemory{
+		{Kind: "statement", Title: "Windows 콘솔", Body: "DETACHED_PROCESS는 창을 띄운다"},
+	})
+	for _, want := range []string{"이거 고쳐줘", "CREATE_NO_WINDOW로 바꿨습니다.", "[1] (statement) Windows 콘솔", "DETACHED_PROCESS는 창을 띄운다"} {
+		if !strings.Contains(gateIn, want) {
+			t.Fatalf("BuildGatherGateInput missing %q:\n%s", want, gateIn)
+		}
+	}
+
+	gatherIn := BuildGatherInput([]GatherTurnInput{
+		{Turn: 3, Prompt: "PR 3 시작하자", InjectedKeys: []string{"reminder:r1", "statement:s2"}},
+	})
+	for _, want := range []string{"## Turn 3", "Prompt: PR 3 시작하자", "InjectedKeys: reminder:r1, statement:s2"} {
+		if !strings.Contains(gatherIn, want) {
+			t.Fatalf("BuildGatherInput missing %q:\n%s", want, gatherIn)
+		}
+	}
+}

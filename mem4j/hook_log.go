@@ -23,6 +23,14 @@ type hookLogEntry struct {
 	JudgeDropped    []string `json:"judgeDropped,omitempty"`
 	Rewrite         *bool    `json:"rewrite,omitempty"`
 	WorkerStarted   bool     `json:"workerStarted,omitempty"`
+	Trigger         string   `json:"trigger,omitempty"`
+	Gate            *bool    `json:"gate,omitempty"`
+	GateMs          int64    `json:"gateMs,omitempty"`
+	Queued          bool     `json:"queued,omitempty"`
+	TurnRange       string   `json:"turnRange,omitempty"`
+	ChangeCount     int      `json:"changeCount,omitempty"`
+	ProposalCount   int      `json:"proposalCount,omitempty"`
+	GatherMs        int64    `json:"gatherMs,omitempty"`
 	RewrittenQuery  string   `json:"rewrittenQuery,omitempty"`
 	ResultWritten   bool     `json:"resultWritten,omitempty"`
 	TopScore        float64  `json:"topScore,omitempty"`

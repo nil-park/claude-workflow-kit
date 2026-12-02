@@ -65,7 +65,7 @@ GOBIN=<bin-dir의 절대 경로> go install github.com/nil-park/claude-workflow-
 
 ### Claude Code (`claude` 확인 시)
 
-`~/.claude/settings.json`을 `~/.claude/settings.json.bak`으로 백업한 뒤 `hooks` 항목에 아래 네 이벤트를 추가한다.
+`~/.claude/settings.json`을 `~/.claude/settings.json.bak`으로 백업한 뒤 `hooks` 항목에 아래 여섯 이벤트를 추가한다.
 
 ```json
 {
@@ -106,6 +106,26 @@ GOBIN=<bin-dir의 절대 경로> go install github.com/nil-park/claude-workflow-
           {
             "type": "command",
             "command": "<bin-path> hook claude-stop"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<bin-path> hook claude-pre-compact"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<bin-path> hook claude-session-end"
           }
         ]
       }

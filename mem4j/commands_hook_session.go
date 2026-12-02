@@ -85,6 +85,7 @@ func runSessionStartHook(action string, isAgy bool, opts hookOptions, stdin io.R
 		if err := updateSessionState(statePath, func(st *sessionState) {
 			activeScopes = mergeScopeSlices(st.Scopes, cfgScopes)
 			st.Scopes = activeScopes
+			st.SessionEnded = false
 			if in.model != "" {
 				st.Model = in.model
 			}

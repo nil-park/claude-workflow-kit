@@ -21,7 +21,7 @@ type hookOptions struct {
 
 func parseHookCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 	if len(args) == 0 {
-		return parsedCommand{}, errors.New("usage: mem4j hook <claude-session-start|claude-user-prompt|claude-post-tool-use|claude-stop|agy-session-start|agy-pre-invocation> [flags]")
+		return parsedCommand{}, errors.New("usage: mem4j hook <claude-session-start|claude-user-prompt|claude-post-tool-use|claude-stop|claude-pre-compact|claude-session-end|agy-session-start|agy-pre-invocation> [flags]")
 	}
 	if cmd, ok, err := handleResourceHelp("hook", args, stdin); ok {
 		return cmd, err
@@ -33,10 +33,16 @@ func parseHookCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 		return parsePromptHook(args[0], args[1:], stdin)
 	case "claude-rewrite-worker":
 		return parseRewriteWorkerHook(args[1:])
+	case "claude-gather-worker":
+		return parseGatherWorkerHook(args[1:])
 	case "claude-post-tool-use":
 		return parsePostToolUseHook(args[1:], stdin)
 	case "claude-stop":
 		return parseStopHook(args[1:], stdin)
+	case "claude-pre-compact":
+		return parsePreCompactHook(args[1:], stdin)
+	case "claude-session-end":
+		return parseSessionEndHook(args[1:], stdin)
 	default:
 		return parsedCommand{}, fmt.Errorf("unknown hook action %q", args[0])
 	}

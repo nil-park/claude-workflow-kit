@@ -14,11 +14,18 @@ import (
 
 const stateRetention = 7 * 24 * time.Hour
 
+type injectedItem struct {
+	Kind  string `json:"kind"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
 type turnState struct {
-	Index        int      `json:"index,omitempty"`
-	Prompt       string   `json:"prompt,omitempty"`
-	InjectedKeys []string `json:"injectedKeys,omitempty"`
-	Identifiers  []string `json:"identifiers,omitempty"`
+	Index         int            `json:"index,omitempty"`
+	Prompt        string         `json:"prompt,omitempty"`
+	InjectedKeys  []string       `json:"injectedKeys,omitempty"`
+	InjectedItems []injectedItem `json:"injectedItems,omitempty"`
+	Identifiers   []string       `json:"identifiers,omitempty"`
 }
 
 type sessionState struct {
@@ -26,6 +33,8 @@ type sessionState struct {
 	Model               string    `json:"model,omitempty"`
 	InjectedKeys        []string  `json:"injectedKeys,omitempty"`
 	Turn                turnState `json:"turn,omitzero"`
+	LastGatheredTurn    int       `json:"lastGatheredTurn,omitempty"`
+	SessionEnded        bool      `json:"sessionEnded,omitempty"`
 	LastTurnKey         string    `json:"lastTurnKey,omitempty"`
 	LastCheckpointCount int       `json:"lastCheckpointCount,omitempty"`
 }
@@ -147,42 +156,6 @@ func renameWithRetry(src, dst string) error {
 		}
 	}
 	return err
-}
-
-func pruneStaleStateFiles(dir, excludePath string, maxAge time.Duration, now time.Time) {
-	if dir == "" {
-		var err error
-		dir, err = defaultStateDir()
-		if err != nil {
-			return
-		}
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	cleanExclude := ""
-	if excludePath != "" {
-		cleanExclude = filepath.Clean(excludePath)
-	}
-	cutoff := now.Add(-maxAge)
-	for _, entry := range entries {
-		name := entry.Name()
-		isStateJSON := strings.HasSuffix(name, ".json")
-		isStateTmp := strings.HasPrefix(name, ".mem4j-state-") && strings.HasSuffix(name, ".tmp")
-		if entry.IsDir() || (!isStateJSON && !isStateTmp) {
-			continue
-		}
-		fullPath := filepath.Join(dir, name)
-		if cleanExclude != "" && filepath.Clean(fullPath) == cleanExclude {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil || !info.ModTime().Before(cutoff) {
-			continue
-		}
-		_ = os.Remove(fullPath)
-	}
 }
 
 func mergeScopeSlices(a, b []string) []string {

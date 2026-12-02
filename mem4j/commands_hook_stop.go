@@ -11,6 +11,7 @@ import (
 
 type claudeStopInput struct {
 	SessionID            string `json:"session_id"`
+	TranscriptPath       string `json:"transcript_path"`
 	ScratchpadDir        string `json:"scratchpad_dir"`
 	LastAssistantMessage string `json:"last_assistant_message"`
 	StopHookActive       bool   `json:"stop_hook_active"`
@@ -121,6 +122,22 @@ func runStopHook(logPath, stateDir, turnsDir string, stdin io.Reader, stderr io.
 		appendEntryError(&entry, err)
 		fmt.Fprintln(stderr, "mem4j hook:", err)
 	}
+
+	alias := resolveMainModelAlias(in.TranscriptPath, st.Model)
+	launchGatherWorker(gatherJob{
+		Trigger:              "stop",
+		SessionID:            in.SessionID,
+		StatePath:            statePath,
+		TranscriptPath:       in.TranscriptPath,
+		TurnIndex:            st.Turn.Index,
+		Prompt:               st.Turn.Prompt,
+		LastAssistantMessage: in.LastAssistantMessage,
+		InjectedItems:        st.Turn.InjectedItems,
+		ModelAlias:           alias,
+		LogPath:              logPath,
+		StateDir:             stateDir,
+		TurnsDir:             turnsDir,
+	}, &entry, stderr)
 }
 
 func appendTurnRecord(path string, rec turnRecord) error {
