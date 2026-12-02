@@ -99,6 +99,9 @@ func runRewriteWorkerHook(jobPath string, stderr io.Writer) {
 	}
 	logPath = job.LogPath
 	entry.ActiveScopes = job.ActiveScopes
+	if !checkWorkerSwitches(job.ConfigPath, &entry) {
+		return
+	}
 
 	rewriteStart := time.Now()
 	query, rewriteMetrics, err := claudecli.RunRewrite(context.Background(), job.SessionID, job.MainModel, job.Prompt)

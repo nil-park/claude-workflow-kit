@@ -57,6 +57,9 @@ func runGatherWorker(
 	entry *hookLogEntry,
 	stderr io.Writer,
 ) {
+	if !checkWorkerSwitches(job.ConfigPath, entry) {
+		return
+	}
 	if job.Trigger == "stop" {
 		gateStart := time.Now()
 		approved, gateMetrics, err := gateFn(ctx, job.Prompt, job.LastAssistantMessage, toClaudeInjected(job.InjectedItems))

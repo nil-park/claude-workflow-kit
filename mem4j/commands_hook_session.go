@@ -66,6 +66,14 @@ func runSessionStartHook(action string, isAgy bool, opts hookOptions, stdin io.R
 		failOpenHook(isAgy, &entry, stdout, stderr, err)
 		return
 	}
+	if !cfg.memoryEnabled() {
+		entry.Status = "skipped"
+		entry.Reason = "memory_disabled"
+		if isAgy {
+			writeAgyEmptyOutput(stdout)
+		}
+		return
+	}
 	statePath, _ := resolveSessionStatePath(isAgy, in.sessionDir, in.sessionID, opts.stateDir)
 	var activeScopes []string
 	if isAgy {

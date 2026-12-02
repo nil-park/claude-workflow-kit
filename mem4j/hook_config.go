@@ -13,9 +13,41 @@ import (
 )
 
 type hookConfig struct {
-	Scopes        []string            `json:"scopes"`
-	Workspaces    map[string][]string `json:"workspaces"`
-	RewriteWorker bool                `json:"rewriteWorker,omitempty"`
+	Scopes      []string            `json:"scopes"`
+	Workspaces  map[string][]string `json:"workspaces"`
+	Memory      *bool               `json:"memory,omitempty"`
+	ForkWorkers bool                `json:"forkWorkers,omitempty"`
+}
+
+func (c hookConfig) memoryEnabled() bool {
+	return c.Memory == nil || *c.Memory
+}
+
+func (c hookConfig) forkWorkersEnabled() bool {
+	return c.memoryEnabled() && c.ForkWorkers
+}
+
+func loadHookConfigBestEffort(path string) hookConfig {
+	cfg, err := loadHookConfig(path)
+	if err != nil {
+		return hookConfig{}
+	}
+	return cfg
+}
+
+func checkWorkerSwitches(configPath string, entry *hookLogEntry) bool {
+	cfg := loadHookConfigBestEffort(configPath)
+	if !cfg.memoryEnabled() {
+		entry.Status = "skipped"
+		entry.Reason = "memory_disabled"
+		return false
+	}
+	if !cfg.forkWorkersEnabled() {
+		entry.Status = "skipped"
+		entry.Reason = "fork_workers_disabled"
+		return false
+	}
+	return true
 }
 
 func defaultMem4jDir() (string, error) {

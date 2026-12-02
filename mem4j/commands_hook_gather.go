@@ -8,10 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
-
-	"github.com/nil-park/claude-workflow-kit/mem4j/internal/claudecli"
 )
 
 type claudeLifecycleInput struct {
@@ -30,6 +27,7 @@ type gatherJob struct {
 	LastAssistantMessage string         `json:"lastAssistantMessage,omitempty"`
 	InjectedItems        []injectedItem `json:"injectedItems,omitempty"`
 	ModelAlias           string         `json:"modelAlias"`
+	ConfigPath           string         `json:"configPath,omitempty"`
 	LogPath              string         `json:"logPath,omitempty"`
 	StateDir             string         `json:"stateDir,omitempty"`
 	TurnsDir             string         `json:"turnsDir,omitempty"`
@@ -73,8 +71,12 @@ func startDetachedGatherWorker(jobPath string) error {
 	return nil
 }
 
-func launchGatherWorker(job gatherJob, entry *hookLogEntry, stderr io.Writer) {
-	if !isHighTierAlias(job.ModelAlias) || job.SessionID == "" || job.StatePath == "" {
+func shouldStartGatherWorker(cfg hookConfig, job gatherJob) bool {
+	return cfg.forkWorkersEnabled() && isHighTierAlias(job.ModelAlias) && job.SessionID != "" && job.StatePath != ""
+}
+
+func launchGatherWorker(cfg hookConfig, job gatherJob, entry *hookLogEntry, stderr io.Writer) {
+	if !shouldStartGatherWorker(cfg, job) {
 		return
 	}
 	jobPath := gatherJobPathForState(job.StatePath, job.Trigger)
@@ -103,28 +105,36 @@ func parseSessionEndHook(args []string, stdin io.Reader) (parsedCommand, error) 
 func parseLifecycleGatherHook(trigger, event string, args []string, stdin io.Reader) (parsedCommand, error) {
 	fs := flag.NewFlagSet("hook "+event, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	cfgPath := fs.String("config", "", "hook config file (default ~/.config/mem4j/config.json)")
 	logPath := fs.String("log", "", "hook JSONL log file (default ~/.config/mem4j/hook.log)")
 	stateDir := fs.String("state-dir", "", "override directory for session state files")
 	turnsDir := fs.String("turns-dir", "", "override directory for turn record JSONL files")
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	logFile, sDir, tDir := *logPath, *stateDir, *turnsDir
+	cfgFile, logFile, sDir, tDir := *cfgPath, *logPath, *stateDir, *turnsDir
 	return parsedCommand{
 		execNoStore: func(_, stderr io.Writer) error {
-			runLifecycleGatherHook(trigger, event, logFile, sDir, tDir, stdin, stderr)
+			runLifecycleGatherHook(trigger, event, cfgFile, logFile, sDir, tDir, stdin, stderr)
 			return nil
 		},
 	}, nil
 }
 
-func runLifecycleGatherHook(trigger, event, logPath, stateDir, turnsDir string, stdin io.Reader, stderr io.Writer) {
+func runLifecycleGatherHook(trigger, event, configPath, logPath, stateDir, turnsDir string, stdin io.Reader, stderr io.Writer) {
 	start := time.Now()
 	entry := hookLogEntry{Event: event, Status: "ok", Trigger: trigger}
 	defer func() {
 		entry.DurationMs = time.Since(start).Milliseconds()
 		appendHookLog(logPath, entry)
 	}()
+
+	cfg := loadHookConfigBestEffort(configPath)
+	if !cfg.memoryEnabled() {
+		entry.Status = "skipped"
+		entry.Reason = "memory_disabled"
+		return
+	}
 
 	var in claudeLifecycleInput
 	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
@@ -153,44 +163,16 @@ func runLifecycleGatherHook(trigger, event, logPath, stateDir, turnsDir string, 
 		st, _ = loadSessionState(statePath)
 	}
 	alias := resolveMainModelAlias(in.TranscriptPath, st.Model)
-	launchGatherWorker(gatherJob{
+	launchGatherWorker(cfg, gatherJob{
 		Trigger:        trigger,
 		SessionID:      in.SessionID,
 		StatePath:      statePath,
 		TranscriptPath: in.TranscriptPath,
 		TurnIndex:      st.Turn.Index,
 		ModelAlias:     alias,
+		ConfigPath:     configPath,
 		LogPath:        logPath,
 		StateDir:       stateDir,
 		TurnsDir:       turnsDir,
 	}, &entry, stderr)
-}
-
-func toClaudeInjected(items []injectedItem) []claudecli.InjectedMemory {
-	if len(items) == 0 {
-		return nil
-	}
-	out := make([]claudecli.InjectedMemory, 0, len(items))
-	for _, item := range items {
-		out = append(out, claudecli.InjectedMemory{
-			Kind:  item.Kind,
-			Title: item.Title,
-			Body:  item.Body,
-		})
-	}
-	return out
-}
-
-func updateTurnRange(existing string, first, last int) string {
-	if existing == "" {
-		if first == last {
-			return fmt.Sprintf("%d", first)
-		}
-		return fmt.Sprintf("%d..%d", first, last)
-	}
-	start := existing
-	if idx := strings.Index(existing, ".."); idx >= 0 {
-		start = existing[:idx]
-	}
-	return fmt.Sprintf("%s..%d", start, last)
 }

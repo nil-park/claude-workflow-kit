@@ -29,9 +29,11 @@ func TestGatherWorkerQueuesWhenLockedAndConsumesRerunMark(t *testing.T) {
 	if err != nil || !acquired {
 		t.Fatalf("acquire lock: %v", err)
 	}
+	cfgPath := filepath.Join(dir, "config.json")
+	_ = os.WriteFile(cfgPath, []byte(`{"forkWorkers":true}`), 0o600)
 	var entry hookLogEntry
 	var stderr bytes.Buffer
-	job := gatherJob{Trigger: "stop", SessionID: "sess-q", StatePath: statePath, ModelAlias: "opus", TurnsDir: turnsDir}
+	job := gatherJob{Trigger: "stop", SessionID: "sess-q", StatePath: statePath, ModelAlias: "opus", ConfigPath: cfgPath, TurnsDir: turnsDir}
 	approveGate := func(context.Context, string, string, []claudecli.InjectedMemory) (bool, claudecli.CallMetrics, error) {
 		return true, claudecli.CallMetrics{
 			Tokens:  claudecli.TokenUsage{InputTokens: 20, CacheReadInputTokens: 100, OutputTokens: 4},
@@ -105,9 +107,11 @@ func TestGatherWorkerSkipsNotifAndPendingWhenSessionEnded(t *testing.T) {
 			},
 		}, claudecli.CallMetrics{}, nil
 	}
+	cfgPath := filepath.Join(dir, "config.json")
+	_ = os.WriteFile(cfgPath, []byte(`{"forkWorkers":true}`), 0o600)
 	var entry hookLogEntry
 	var stderr bytes.Buffer
-	job := gatherJob{Trigger: "session-end", SessionID: "sess-end", StatePath: statePath, ModelAlias: "fable", TurnsDir: turnsDir}
+	job := gatherJob{Trigger: "session-end", SessionID: "sess-end", StatePath: statePath, ModelAlias: "fable", ConfigPath: cfgPath, TurnsDir: turnsDir}
 	runGatherWorker(context.Background(), job, nil, fakeGather, time.Hour, &entry, &stderr)
 
 	if _, err := os.Stat(notificationPathForState(statePath)); !os.IsNotExist(err) {

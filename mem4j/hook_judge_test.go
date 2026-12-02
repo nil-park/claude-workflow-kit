@@ -130,16 +130,18 @@ func TestRewriteJobRoundTripAndHiddenHelp(t *testing.T) {
 	}
 }
 
-func TestRewriteWorkerConfigDefaultAndToggle(t *testing.T) {
+func TestHookConfigSwitchDefaultsAndToggle(t *testing.T) {
 	dir := t.TempDir()
 	cases := []struct {
 		name      string
 		raw       string
-		wantStart bool
+		wantMem   bool
+		wantForks bool
 	}{
-		{"absent defaults false", `{"scopes":["박광석"]}`, false},
-		{"explicit false", `{"scopes":["박광석"],"rewriteWorker":false}`, false},
-		{"explicit true", `{"scopes":["박광석"],"rewriteWorker":true}`, true},
+		{"absent defaults", `{"scopes":["박광석"]}`, true, false},
+		{"memory false disables forks too", `{"memory":false,"forkWorkers":true}`, false, false},
+		{"forkWorkers false", `{"memory":true,"forkWorkers":false}`, true, false},
+		{"forkWorkers true", `{"forkWorkers":true}`, true, true},
 	}
 	for _, tc := range cases {
 		cfgPath := filepath.Join(dir, tc.name+".json")
@@ -150,8 +152,11 @@ func TestRewriteWorkerConfigDefaultAndToggle(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: loadHookConfig: %v", tc.name, err)
 		}
-		if got := shouldStartRewriteWorker(cfg, true); got != tc.wantStart {
-			t.Fatalf("%s: shouldStartRewriteWorker(true) = %v, want %v", tc.name, got, tc.wantStart)
+		if cfg.memoryEnabled() != tc.wantMem || cfg.forkWorkersEnabled() != tc.wantForks {
+			t.Fatalf("%s: memory=%v forks=%v, want %v/%v", tc.name, cfg.memoryEnabled(), cfg.forkWorkersEnabled(), tc.wantMem, tc.wantForks)
+		}
+		if got := shouldStartRewriteWorker(cfg, true); got != tc.wantForks {
+			t.Fatalf("%s: shouldStartRewriteWorker(true) = %v, want %v", tc.name, got, tc.wantForks)
 		}
 		if shouldStartRewriteWorker(cfg, false) {
 			t.Fatalf("%s: expected false when judge rewrite is false", tc.name)

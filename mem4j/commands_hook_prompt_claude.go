@@ -119,7 +119,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 }
 
 func shouldStartRewriteWorker(cfg hookConfig, judgeRewrite bool) bool {
-	return cfg.RewriteWorker && judgeRewrite
+	return cfg.forkWorkersEnabled() && judgeRewrite
 }
 
 func launchRewriteWorker(opts hookOptions, in promptHookInput, statePath string, st sessionState, activeScopes []string, entry *hookLogEntry, stderr io.Writer) {

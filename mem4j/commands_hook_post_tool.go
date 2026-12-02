@@ -25,28 +25,34 @@ type claudePostToolUseInput struct {
 func parsePostToolUseHook(args []string, stdin io.Reader) (parsedCommand, error) {
 	fs := flag.NewFlagSet("hook claude-post-tool-use", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	cfgPath := fs.String("config", "", "hook config file (default ~/.config/mem4j/config.json)")
 	logPath := fs.String("log", "", "hook JSONL log file (default ~/.config/mem4j/hook.log)")
 	stateDir := fs.String("state-dir", "", "override directory for session state files")
 	if err := parseFlags(fs, args); err != nil {
 		return parsedCommand{}, err
 	}
-	logFile := *logPath
-	sDir := *stateDir
+	cfgFile, logFile, sDir := *cfgPath, *logPath, *stateDir
 	return parsedCommand{
 		execNoStore: func(stdout, stderr io.Writer) error {
-			runPostToolUseHook(logFile, sDir, stdin, stdout, stderr)
+			runPostToolUseHook(cfgFile, logFile, sDir, stdin, stdout, stderr)
 			return nil
 		},
 	}, nil
 }
 
-func runPostToolUseHook(logPath, stateDir string, stdin io.Reader, stdout, stderr io.Writer) {
+func runPostToolUseHook(configPath, logPath, stateDir string, stdin io.Reader, stdout, stderr io.Writer) {
 	start := time.Now()
 	entry := hookLogEntry{Event: "claude-post-tool-use", Status: "ok"}
 	defer func() {
 		entry.DurationMs = time.Since(start).Milliseconds()
 		appendHookLog(logPath, entry)
 	}()
+
+	if !loadHookConfigBestEffort(configPath).memoryEnabled() {
+		entry.Status = "skipped"
+		entry.Reason = "memory_disabled"
+		return
+	}
 
 	var in claudePostToolUseInput
 	if err := json.NewDecoder(stdin).Decode(&in); err != nil {

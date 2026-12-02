@@ -80,8 +80,7 @@
     - `--output-format json`과 `--json-schema`로 `keep`(유지할 번호 배열)과 `rewrite`(불리언)를 받는다.
     - 판정이 실패하거나 시간 초과하면 장애 허용 규칙에 따라 후보 전체를 필터 없이 주입하고 재작성하지 않는다.
   - 상태 파일에는 실제로 주입된 키만 기록한다.
-  - `rewrite`가 참이고 메인 모델을 알 수 있으며 `config.json`에 `"rewriteWorker": true`가 설정된 경우에만 재작성 워커를 시작한다.
-    - `rewriteWorker`의 기본값은 거짓이며, 비활성 상태에서도 판정 모델 필터링과 `hook.log`의 `rewrite` 기록은 그대로 유지한다.
+  - `rewrite`가 참이고 메인 모델을 알 수 있으며 `config.json`에 `"forkWorkers": true`가 설정된 경우에만 재작성 워커를 시작한다.
     - 상태 파일 옆에 작업 파일(`mem4j-rewrite-job-*.json`)을 생성한다.
     - 숨김 서브커맨드 `mem4j hook claude-rewrite-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
     - Windows에서는 `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`으로, 그 외 OS에서는 `Setsid`로 실행한다.
@@ -102,6 +101,10 @@
   - 추후 실사용 분석을 위해 `hook.log`에 판정과 워커 실행 내역을 기록한다.
     - `claude-user-prompt`: `judgeCandidates`, `judgeKept`, `judgeDropped`, `rewrite`, `workerStarted`, `judgeMs`, `judgeTokens`, `judgeCostUsd`
     - `claude-rewrite-worker`: `rewrittenQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `rewriteMs`, `rewriteTokens`, `recallMs`, `judgeMs`, `judgeTokens`, `judgeCostUsd`
+- `config.json` 비활성화 스위치
+  - `memory`(기본값 참): 거짓이면 Claude Code와 `agy`의 모든 훅과 숨김 워커가 빈 응답과 `memory_disabled` 로그만 남기고 즉시 종료한다.
+  - `forkWorkers`(기본값 거짓): 참일 때에만 재작성 워커와 갈무리 워커(모든 트리거 및 `Stop` 선별 모델)를 실행한다.
+  - `forkWorkers`가 거짓이어도 회상·주입·판정 필터링·`rewrite` 로그, `claude-stop` 턴 기록, `claude-session-end` 종료 표시는 유지한다.
 - Claude Code 갈무리 워커와 갈무리 선별 모델
   - `claude-stop`만 턴 기록을 저장하고, `claude-pre-compact`와 `claude-session-end`는 턴을 기록하지 않고 워커만 시작한다.
   - 메인 모델 계열이 `opus` 또는 `fable`일 때에만 작업 파일(`mem4j-gather-job-<트리거>-*.json`)을 생성한다.

@@ -182,9 +182,11 @@ func TestGatherWorkerRefreshesLockMtimeBetweenPasses(t *testing.T) {
 		}
 		return claudecli.GatherReport{Changes: []string{}, InstructionProposals: []claudecli.InstructionProposal{}, Usage: []claudecli.TurnUsage{}}, claudecli.CallMetrics{}, nil
 	}
+	cfgPath := filepath.Join(dir, "config.json")
+	_ = os.WriteFile(cfgPath, []byte(`{"forkWorkers":true}`), 0o600)
 	var entry hookLogEntry
 	var stderr bytes.Buffer
-	job := gatherJob{Trigger: "session-end", SessionID: "sess-touch", StatePath: statePath, ModelAlias: "opus", TurnsDir: turnsDir}
+	job := gatherJob{Trigger: "session-end", SessionID: "sess-touch", StatePath: statePath, ModelAlias: "opus", ConfigPath: cfgPath, TurnsDir: turnsDir}
 	runGatherWorker(context.Background(), job, nil, gatherFn, time.Hour, &entry, &stderr)
 	if passes != 2 {
 		t.Fatalf("passes = %d, want 2", passes)
