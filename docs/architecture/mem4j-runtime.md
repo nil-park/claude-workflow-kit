@@ -23,7 +23,10 @@
 ## 훅 연동과 로컬 설정
 
 - CLI 환경의 자동 주입은 `mem4j hook` 서브커맨드로 제공한다.
-  - Claude Code: `SessionStart`에서 `claude-session-start`를, `UserPromptSubmit`에서 `claude-user-prompt`를 실행한다.
+  - Claude Code
+    - `SessionStart`에서 `claude-session-start`를, `UserPromptSubmit`에서 `claude-user-prompt`를 실행한다.
+    - `PostToolUse`에서 `claude-post-tool-use`를, `Stop`에서 `claude-stop`을 실행한다.
+    - `PreCompact`에서 `claude-pre-compact`를, `SessionEnd`에서 `claude-session-end`를 실행한다.
   - `agy`: `SessionStart`에서 `agy-session-start`를, `PreInvocation`에서 `agy-pre-invocation`을 실행한다.
 - 머신별 기본 활성 스코프는 `~/.config/mem4j/config.json`에서 읽는다.
   - `scopes`: 모든 세션에서 활성화하는 기본 스코프 목록(예: 사용자 스코프, `계정@호스트` 형식의 PC 환경 스코프)
