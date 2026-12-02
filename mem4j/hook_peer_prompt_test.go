@@ -118,15 +118,15 @@ func TestPeerPromptSkipsRecallAndPreservesNotificationFiles(t *testing.T) {
 		t.Fatalf("expected pending instruction file preserved, got %+v (err=%v)", pending, err)
 	}
 
-	raw, err := os.ReadFile(logPath)
+	raw, err := os.ReadFile(filepath.Join(dir, "logs", "s-peer.jsonl"))
 	if err != nil {
-		t.Fatalf("read hook.log: %v", err)
+		t.Fatalf("read session log: %v", err)
 	}
 	var entry hookLogEntry
 	if err := json.Unmarshal(bytes.TrimSpace(raw), &entry); err != nil {
-		t.Fatalf("unmarshal hook.log: %v", err)
+		t.Fatalf("unmarshal session log: %v", err)
 	}
-	if entry.Status != "skipped" || entry.Reason != "peer_prompt" {
-		t.Fatalf("hook.log = %+v, want skipped/peer_prompt", entry)
+	if entry.Status != "skipped" || entry.Reason != "peer_prompt" || entry.Turn != 1 {
+		t.Fatalf("session log = %+v, want skipped/peer_prompt turn=1", entry)
 	}
 }

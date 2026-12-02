@@ -23,6 +23,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		fmt.Fprintln(stderr, "mem4j hook:", err)
 		st, _ = loadSessionState(statePath)
 	}
+	entry.Turn = st.Turn.Index
 	removeAsyncRecallResult(asyncRecallPathForState(statePath))
 
 	if isPeerPrompt(in.prompt) {
@@ -88,6 +89,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 
 	outcome, judgeErr := runJudgeFilter(context.Background(), in.prompt, activeScopes, newS, newE, claudecli.RunJudge)
 	entry.JudgeMs = outcome.judgeMs
+	entry.JudgeModel = claudecli.JudgeModel
 	entry.JudgeTokens = tokenUsageFromCLI(outcome.metrics.Tokens)
 	entry.JudgeCostUSD = outcome.metrics.CostUSD
 	entry.JudgeCandidates = outcome.candidateKeys

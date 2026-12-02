@@ -43,9 +43,10 @@ func parsePostToolUseHook(args []string, stdin io.Reader) (parsedCommand, error)
 func runPostToolUseHook(configPath, logPath, stateDir string, stdin io.Reader, stdout, stderr io.Writer) {
 	start := time.Now()
 	entry := hookLogEntry{Event: "claude-post-tool-use", Status: "ok"}
+	sessionID := ""
 	defer func() {
 		entry.DurationMs = time.Since(start).Milliseconds()
-		appendHookLog(logPath, entry)
+		appendHookLog(logPath, sessionID, entry)
 	}()
 
 	if !loadHookConfigBestEffort(configPath).memoryEnabled() {
@@ -61,16 +62,20 @@ func runPostToolUseHook(configPath, logPath, stateDir string, stdin io.Reader, s
 		fmt.Fprintln(stderr, "mem4j hook:", entry.Error)
 		return
 	}
+	sessionID = in.SessionID
 	statePath, _ := resolveSessionStatePath(false, in.ScratchpadDir, in.SessionID, stateDir)
 	identifiers := extractToolIdentifiers(in)
 	if len(identifiers) > 0 {
 		if err := updateSessionState(statePath, func(cur *sessionState) {
 			cur.Turn.Identifiers = appendUniqueStrings(cur.Turn.Identifiers, identifiers)
+			entry.Turn = cur.Turn.Index
 		}); err != nil {
 			entry.Status = "error"
 			appendEntryError(&entry, err)
 			fmt.Fprintln(stderr, "mem4j hook:", err)
 		}
+	} else if st, err := loadSessionState(statePath); err == nil {
+		entry.Turn = st.Turn.Index
 	}
 
 	delivered := deliverAsyncRecall(statePath, &entry, stdout, stderr)

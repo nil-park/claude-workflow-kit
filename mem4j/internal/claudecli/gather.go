@@ -13,6 +13,7 @@ import (
 const (
 	GatherGateTimeout = 20 * time.Second
 	GatherTimeout     = 15 * time.Minute
+	GatherGateModel   = "haiku"
 
 	GatherGateSchema = `{"type":"object","properties":{"gather":{"type":"boolean"}},"required":["gather"],"additionalProperties":false}`
 )
@@ -50,7 +51,7 @@ type GatherReport struct {
 func GatherGateArgs() []string {
 	return []string{
 		"-p",
-		"--model", "haiku",
+		"--model", GatherGateModel,
 		"--no-session-persistence",
 		"--strict-mcp-config",
 		"--settings", DisableAllHooksSettings,

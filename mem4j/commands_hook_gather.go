@@ -124,9 +124,10 @@ func parseLifecycleGatherHook(trigger, event string, args []string, stdin io.Rea
 func runLifecycleGatherHook(trigger, event, configPath, logPath, stateDir, turnsDir string, stdin io.Reader, stderr io.Writer) {
 	start := time.Now()
 	entry := hookLogEntry{Event: event, Status: "ok", Trigger: trigger}
+	sessionID := ""
 	defer func() {
 		entry.DurationMs = time.Since(start).Milliseconds()
-		appendHookLog(logPath, entry)
+		appendHookLog(logPath, sessionID, entry)
 	}()
 
 	cfg := loadHookConfigBestEffort(configPath)
@@ -148,6 +149,7 @@ func runLifecycleGatherHook(trigger, event, configPath, logPath, stateDir, turns
 		entry.Reason = "no_session_id"
 		return
 	}
+	sessionID = in.SessionID
 	statePath, _ := resolveSessionStatePath(false, in.ScratchpadDir, in.SessionID, stateDir)
 	var st sessionState
 	if trigger == "session-end" {
@@ -162,6 +164,7 @@ func runLifecycleGatherHook(trigger, event, configPath, logPath, stateDir, turns
 	} else {
 		st, _ = loadSessionState(statePath)
 	}
+	entry.Turn = st.Turn.Index
 	alias := resolveMainModelAlias(in.TranscriptPath, st.Model)
 	launchGatherWorker(cfg, gatherJob{
 		Trigger:        trigger,
