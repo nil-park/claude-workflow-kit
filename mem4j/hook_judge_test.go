@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -41,12 +42,18 @@ func TestRunJudgeFilterFailOpenOnError(t *testing.T) {
 	stmts := []Statement{{Key: "s1", Title: "stmt 1"}}
 	events := []Event{{Key: "e1", Title: "event 1"}}
 
-	failingJudge := func(context.Context, string, []string, []claudecli.JudgeCandidate) (claudecli.JudgeResult, error) {
-		return claudecli.JudgeResult{Keep: nil, Rewrite: true}, errors.New("timeout")
+	failingJudge := func(context.Context, string, []string, []claudecli.JudgeCandidate) (claudecli.JudgeResult, claudecli.CallMetrics, error) {
+		return claudecli.JudgeResult{Keep: nil, Rewrite: true}, claudecli.CallMetrics{
+			Tokens:  claudecli.TokenUsage{InputTokens: 30, OutputTokens: 5},
+			CostUSD: 0.001,
+		}, errors.New("timeout")
 	}
 	outcome, err := runJudgeFilter(context.Background(), "prompt", []string{"박광석"}, stmts, events, failingJudge)
 	if err == nil {
 		t.Fatal("expected error from failing judge")
+	}
+	if outcome.metrics.Tokens.InputTokens != 30 || outcome.metrics.CostUSD != 0.001 {
+		t.Fatalf("expected metrics preserved on error, got %+v", outcome.metrics)
 	}
 	if len(outcome.keptStatements) != 1 || len(outcome.keptEvents) != 1 {
 		t.Fatalf("expected all candidates kept on error, got %+v", outcome)
@@ -66,11 +73,11 @@ func TestRemindersBypassJudgeFilter(t *testing.T) {
 	reminders := []Reminder{{Key: "r1", Title: "rule 1", Body: "body 1"}}
 	stmts := []Statement{{Key: "s1", Title: "stmt 1"}}
 
-	dropAllJudge := func(_ context.Context, _ string, _ []string, candidates []claudecli.JudgeCandidate) (claudecli.JudgeResult, error) {
+	dropAllJudge := func(_ context.Context, _ string, _ []string, candidates []claudecli.JudgeCandidate) (claudecli.JudgeResult, claudecli.CallMetrics, error) {
 		if len(candidates) != 1 || candidates[0].Kind != "statement" {
 			t.Fatalf("expected only statement candidate, got %+v", candidates)
 		}
-		return claudecli.JudgeResult{Keep: []int{}, Rewrite: true}, nil
+		return claudecli.JudgeResult{Keep: []int{}, Rewrite: true}, claudecli.CallMetrics{}, nil
 	}
 	outcome, err := runJudgeFilter(context.Background(), "이거 고쳐줘", []string{"박광석"}, stmts, nil, dropAllJudge)
 	if err != nil {
@@ -120,5 +127,39 @@ func TestRewriteJobRoundTripAndHiddenHelp(t *testing.T) {
 	}
 	if strings.Contains(stdout.String(), "claude-rewrite-worker") {
 		t.Fatalf("hidden rewrite worker appeared in help output:\n%s", stdout.String())
+	}
+}
+
+func TestHookConfigSwitchDefaultsAndToggle(t *testing.T) {
+	dir := t.TempDir()
+	cases := []struct {
+		name      string
+		raw       string
+		wantMem   bool
+		wantForks bool
+	}{
+		{"absent defaults", `{"scopes":["박광석"]}`, true, false},
+		{"memory false disables forks too", `{"memory":false,"forkWorkers":true}`, false, false},
+		{"forkWorkers false", `{"memory":true,"forkWorkers":false}`, true, false},
+		{"forkWorkers true", `{"forkWorkers":true}`, true, true},
+	}
+	for _, tc := range cases {
+		cfgPath := filepath.Join(dir, tc.name+".json")
+		if err := os.WriteFile(cfgPath, []byte(tc.raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := loadHookConfig(cfgPath)
+		if err != nil {
+			t.Fatalf("%s: loadHookConfig: %v", tc.name, err)
+		}
+		if cfg.memoryEnabled() != tc.wantMem || cfg.forkWorkersEnabled() != tc.wantForks {
+			t.Fatalf("%s: memory=%v forks=%v, want %v/%v", tc.name, cfg.memoryEnabled(), cfg.forkWorkersEnabled(), tc.wantMem, tc.wantForks)
+		}
+		if got := shouldStartRewriteWorker(cfg, true); got != tc.wantForks {
+			t.Fatalf("%s: shouldStartRewriteWorker(true) = %v, want %v", tc.name, got, tc.wantForks)
+		}
+		if shouldStartRewriteWorker(cfg, false) {
+			t.Fatalf("%s: expected false when judge rewrite is false", tc.name)
+		}
 	}
 }

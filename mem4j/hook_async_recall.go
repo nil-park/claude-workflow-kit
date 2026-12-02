@@ -116,6 +116,7 @@ func deliverAsyncRecall(statePath string, entry *hookLogEntry, stdout, stderr io
 		if !plan.stale {
 			st.InjectedKeys = appendUniqueStrings(st.InjectedKeys, plan.added)
 			st.Turn.InjectedKeys = appendUniqueStrings(st.Turn.InjectedKeys, plan.added)
+			st.Turn.InjectedItems = append(st.Turn.InjectedItems, injectedItemsForItems(plan.keptR, plan.keptS, plan.keptE)...)
 			if err := saveSessionState(statePath, st); err != nil {
 				return err
 			}

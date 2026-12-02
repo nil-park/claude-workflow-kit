@@ -30,7 +30,13 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		appendEntryError(entry, notifErr)
 		fmt.Fprintln(stderr, "mem4j hook:", notifErr)
 	}
-	notifBlock := formatNotificationBlock(notifs)
+	pending, pendingErr := consumePendingInstructions(pendingInstructionPathForState(statePath))
+	if pendingErr != nil {
+		entry.Status = "error"
+		appendEntryError(entry, pendingErr)
+		fmt.Fprintln(stderr, "mem4j hook:", pendingErr)
+	}
+	notifBlock := prependNotificationBlock(formatNotificationBlock(notifs), formatPendingInstructionBlock(pending))
 
 	if !shouldRecallPrompt(in.prompt) {
 		if notifBlock == "" {
@@ -46,7 +52,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		return
 	}
 
-	activeScopes := resolvePromptScopes(opts.configPath, st.Scopes, in.workDirs, entry, stderr)
+	cfg, activeScopes := resolvePromptConfigAndScopes(opts.configPath, st.Scopes, in.workDirs, entry, stderr)
 
 	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
 	defer cancel()
@@ -75,6 +81,8 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 
 	outcome, judgeErr := runJudgeFilter(context.Background(), in.prompt, activeScopes, newS, newE, claudecli.RunJudge)
 	entry.JudgeMs = outcome.judgeMs
+	entry.JudgeTokens = tokenUsageFromCLI(outcome.metrics.Tokens)
+	entry.JudgeCostUSD = outcome.metrics.CostUSD
 	entry.JudgeCandidates = outcome.candidateKeys
 	entry.JudgeKept = outcome.keptKeys
 	entry.JudgeDropped = outcome.droppedKeys
@@ -85,17 +93,19 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 	}
 
 	injectedKeys := typedKeysForItems(newR, outcome.keptStatements, outcome.keptEvents)
+	injectedItems := injectedItemsForItems(newR, outcome.keptStatements, outcome.keptEvents)
 	if len(injectedKeys) > 0 {
 		if err := updateSessionState(statePath, func(cur *sessionState) {
 			cur.InjectedKeys = appendUniqueStrings(cur.InjectedKeys, injectedKeys)
 			cur.Turn.InjectedKeys = appendUniqueStrings(cur.Turn.InjectedKeys, injectedKeys)
+			cur.Turn.InjectedItems = append(cur.Turn.InjectedItems, injectedItems...)
 		}); err != nil {
 			appendEntryError(entry, err)
 			fmt.Fprintln(stderr, "mem4j hook:", err)
 		}
 	}
 
-	if outcome.rewrite {
+	if shouldStartRewriteWorker(cfg, outcome.rewrite) {
 		launchRewriteWorker(opts, in, statePath, st, activeScopes, entry, stderr)
 	}
 
@@ -108,8 +118,12 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 	}
 }
 
+func shouldStartRewriteWorker(cfg hookConfig, judgeRewrite bool) bool {
+	return cfg.forkWorkersEnabled() && judgeRewrite
+}
+
 func launchRewriteWorker(opts hookOptions, in promptHookInput, statePath string, st sessionState, activeScopes []string, entry *hookLogEntry, stderr io.Writer) {
-	mainModel := resolveMainModel(in.transcriptPath, st.Model)
+	mainModel := resolveMainModelAlias(in.transcriptPath, st.Model)
 	if mainModel == "" || in.sessionID == "" || statePath == "" {
 		return
 	}

@@ -59,9 +59,9 @@ func appendJSONLFile(path string, v any) error {
 	return err
 }
 
-// consumeNotifications atomically renames the queue file before reading so a
+// consumeJSONLQueue atomically renames the queue file before reading so a
 // concurrent writer creates a fresh file rather than racing with deletion.
-func consumeNotifications(path string) ([]notificationEntry, error) {
+func consumeJSONLQueue[T any](path string, keep func(T) bool) ([]T, error) {
 	if path == "" {
 		return nil, nil
 	}
@@ -80,7 +80,7 @@ func consumeNotifications(path string) ([]notificationEntry, error) {
 	}
 	defer f.Close()
 
-	var entries []notificationEntry
+	var entries []T
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
@@ -88,11 +88,11 @@ func consumeNotifications(path string) ([]notificationEntry, error) {
 		if line == "" {
 			continue
 		}
-		var e notificationEntry
+		var e T
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
 			continue
 		}
-		if strings.TrimSpace(e.Text) != "" {
+		if keep == nil || keep(e) {
 			entries = append(entries, e)
 		}
 	}
@@ -100,6 +100,12 @@ func consumeNotifications(path string) ([]notificationEntry, error) {
 		return entries, err
 	}
 	return entries, nil
+}
+
+func consumeNotifications(path string) ([]notificationEntry, error) {
+	return consumeJSONLQueue(path, func(e notificationEntry) bool {
+		return strings.TrimSpace(e.Text) != ""
+	})
 }
 
 func formatNotificationBlock(entries []notificationEntry) string {

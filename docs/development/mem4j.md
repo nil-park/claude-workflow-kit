@@ -80,12 +80,16 @@
     - `--output-format json`과 `--json-schema`로 `keep`(유지할 번호 배열)과 `rewrite`(불리언)를 받는다.
     - 판정이 실패하거나 시간 초과하면 장애 허용 규칙에 따라 후보 전체를 필터 없이 주입하고 재작성하지 않는다.
   - 상태 파일에는 실제로 주입된 키만 기록한다.
-  - `rewrite`가 참이고 메인 모델을 알 수 있으면 상태 파일 옆에 작업 파일(`mem4j-rewrite-job-*.json`)을 쓴다.
+  - `rewrite`가 참이고 메인 모델을 알 수 있으며 `config.json`에 `"forkWorkers": true`가 설정된 경우에만 재작성 워커를 시작한다.
+    - 상태 파일 옆에 작업 파일(`mem4j-rewrite-job-*.json`)을 생성한다.
     - 숨김 서브커맨드 `mem4j hook claude-rewrite-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
-    - 분리된 프로세스는 Windows에서 `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`으로, 그 외 OS에서 `Setsid`로 실행한다.
+    - Windows에서는 `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`으로, 그 외 OS에서는 `Setsid`로 실행한다.
+      - `DETACHED_PROCESS`는 콘솔이 없어 자식 콘솔 프로세스마다 콘솔 창이 화면에 열리므로 사용하지 않는다.
     - 표준 입출력은 연결하지 않으며 로그는 `hook.log`에 기록한다.
-    - 메인 모델은 트랜스크립트에서 마지막 비-사이드체인 `assistant` 항목의 `message.model`을 우선 사용하고, 없으면 상태 파일의 `model`로 폴백한다.
-  - 재작성 워커는 시작 시 작업 파일을 삭제하고 `claude -p --resume <세션ID> --fork-session --model <메인 모델>`(타임아웃 90초)로 질의를 재작성한다.
+    - 메인 모델 ID는 트랜스크립트의 마지막 비-사이드체인 `assistant` 항목에서 우선 읽고, 없으면 상태 파일의 `model`로 폴백한다.
+    - 모든 `claude -p` 분기 호출에는 버전이 붙은 ID 대신 계열 별칭(`fable`, `opus`, `sonnet`, `haiku`)을 넘긴다.
+      - 계열을 알 수 없으면 분기 워커를 시작하지 않는다.
+  - 재작성 워커는 시작 시 작업 파일을 삭제하고 메인 세션을 `<모델 별칭>`으로 분기(타임아웃 90초)해 질의를 재작성한다.
     - 훅 실행 시점에 현재 프롬프트가 트랜스크립트에 아직 없을 수 있으므로, 역할 지침과 현재 프롬프트 원문을 첫 사용자 메시지로 전달한다.
     - 재작성 질의로 회상한 뒤 이미 주입된 키를 제외하고, 새 `Statement`·`Event` 후보를 판정 모델로 다시 선별한다(`rewrite` 필드는 무시한다).
     - 남는 항목이 있으면 상태 파일 옆 `mem4j-async-recall.json`에 임시 파일 작성 뒤 이름 바꾸기로 저장한다.
@@ -95,8 +99,40 @@
     - 잠금 획득에 실패하면 잠금 없이 읽은 상태로 필터링해 출력한다.
   - `claude-user-prompt`는 새 턴을 시작할 때 이전 턴에서 남은 `mem4j-async-recall.json`을 삭제한다.
   - 추후 실사용 분석을 위해 `hook.log`에 판정과 워커 실행 내역을 기록한다.
-    - `claude-user-prompt`: `judgeCandidates`, `judgeKept`, `judgeDropped`, `rewrite`, `workerStarted`, `judgeMs`
-    - `claude-rewrite-worker`: `rewrittenQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `rewriteMs`, `recallMs`, `judgeMs`
+    - `claude-user-prompt`: `judgeCandidates`, `judgeKept`, `judgeDropped`, `rewrite`, `workerStarted`, `judgeMs`, `judgeTokens`, `judgeCostUsd`
+    - `claude-rewrite-worker`: `rewrittenQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `rewriteMs`, `rewriteTokens`, `recallMs`, `judgeMs`, `judgeTokens`, `judgeCostUsd`
+- `config.json` 비활성화 스위치
+  - `memory`(기본값 참): 거짓이면 Claude Code와 `agy`의 모든 훅과 숨김 워커가 빈 응답과 `memory_disabled` 로그만 남기고 즉시 종료한다.
+  - `forkWorkers`(기본값 거짓): 참일 때에만 재작성 워커와 갈무리 워커(모든 트리거 및 `Stop` 선별 모델)를 실행한다.
+  - `forkWorkers`가 거짓이어도 회상·주입·판정 필터링·`rewrite` 로그, `claude-stop` 턴 기록, `claude-session-end` 종료 표시는 유지한다.
+- Claude Code 갈무리 워커와 갈무리 선별 모델
+  - `claude-stop`만 턴 기록을 저장하고, `claude-pre-compact`와 `claude-session-end`는 턴을 기록하지 않고 워커만 시작한다.
+  - 메인 모델 계열이 `opus` 또는 `fable`일 때에만 작업 파일(`mem4j-gather-job-<트리거>-*.json`)을 생성한다.
+    - 숨김 서브커맨드 `mem4j hook claude-gather-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
+    - `SessionEnd` 훅은 실행 예산이 1.5초이므로 작업 파일 생성과 프로세스 시작만 수행하고 반환한다.
+  - `Stop` 트리거의 갈무리 선별 모델은 분리된 워커 안에서 `claude -p --model haiku`(20초 타임아웃)로 실행한다.
+    - 판정 모델과 같은 격리 옵션을 적용하고 JSON 스키마 `{"gather": boolean}`으로 결과를 받는다.
+    - 입력은 해당 턴의 사용자 프롬프트, `last_assistant_message`, 해당 턴에 주입된 기억의 유형·제목·본문이다.
+    - `Stop` 시점에 본문을 넘기려고 프롬프트 훅과 `PostToolUse` 전달 경로가 `Turn.InjectedItems`에 주입 항목을 누적하며, 새 턴 시작 시 초기화한다.
+    - 선별 모델이 실패하거나 `gather`가 거짓이면 갈무리를 실행하지 않고 종료한다.
+  - 실행 잠금(`mem4j-gather.lock`)으로 세션당 갈무리 워커를 하나만 유지하며, `PreCompact`는 잠금을 건너뛰고 병렬로 실행한다.
+    - 잠금 만료 기준은 워커 타임아웃에 2분을 더한 17분이며, 다중 패스 실행 중 만료로 오인되지 않도록 패스 시작마다 잠금 파일 수정 시각을 갱신한다.
+    - 잠금 획득에 실패한 `Stop`이나 `SessionEnd`는 `mem4j-gather.rerun` 표시를 남기고 종료한다.
+    - 워커는 패스를 마칠 때마다 재실행 예약 표시를 소비하고, 잠금 해제 직후에도 표시를 한 번 더 확인해 경합을 피한다.
+  - 상태 파일의 `lastGatheredTurn`보다 큰 턴만 턴 기록 파일에서 읽어 처리하며, 같은 턴 번호는 마지막 줄을 사용한다.
+    - 성공 뒤에는 처리한 가장 높은 턴 번호로 `lastGatheredTurn`을 올리되, 병렬 `PreCompact` 실행을 고려해 값을 낮추지는 않는다.
+  - 분기 실행은 15분 타임아웃과 `--tools "Bash"`, `--allowedTools "Bash(mem4j *)"` 옵션을 적용한다.
+    - 권한과 출력은 `--permission-mode dontAsk`와 `--output-format json`으로 지정하며 `--json-schema`는 사용하지 않는다.
+    - 보고는 최종 응답 텍스트의 JSON 객체로 받으며, `changes`, `instructionProposals`, `usage` 세 필드로 구성한다.
+    - `instructionProposals`는 `scopes`·`title`·`body`·`reason`을, `usage`는 `turn`·`usedKeys`를 포함한다.
+    - `mem4j` 프로세스가 `changes`는 알림 파일에, `instructionProposals`는 `mem4j-pending-instructions.jsonl`에 쓴다.
+    - 처리한 턴마다 `"kind": "gather"` 턴 기록을 덧붙이되, `usedKeys`는 턴별로 적고 `changes`는 해당 패스의 가장 높은 턴 기록에만 한 번 적는다.
+  - `claude-session-end`는 상태 파일의 `sessionEnded`를 참으로 설정하고, `claude-session-start`는 거짓으로 초기화한다.
+    - `sessionEnded`가 참인 상태로 완료된 워커는 알림 파일과 보류 파일 기록을 건너뛰고 턴 기록만 남긴다.
+  - `claude-user-prompt`는 알림 파일과 같은 방식으로 보류 파일을 소비해 알림 블록에 함께 넣으며, 짧은 프롬프트에서도 전달한다.
+  - `hook.log`에 갈무리 실행 내역을 기록한다.
+    - `claude-stop`, `claude-pre-compact`, `claude-session-end`: `workerStarted`
+    - `claude-gather-worker`: `trigger`, `gate`, `gateMs`, `gateTokens`, `gateCostUsd`, `queued`, `turnRange`, `changeCount`, `proposalCount`, `gatherMs`, `gatherTokens`
 
 ## 워커 세션 분기
 
@@ -111,7 +147,15 @@
 - 도구 사용을 제한하는 방법에 따라 캐시 유지 여부가 다르다.
   - `--tools`로 도구를 지정하거나 `--settings`로 `PreToolUse` 훅을 추가하면 캐시가 유지된다.
   - `--disallowedTools`나 `permissions.deny`로 도구를 금지하면 캐시가 무효화된다.
+  - `--json-schema`도 도구 목록을 바꿔 캐시를 무효화하므로 분기 워커에서는 사용하지 않는다.
 - 분기 세션에서도 메인 세션과 같은 훅이 실행된다.
+- `claude -p --output-format json`의 토큰과 비용 필드는 분기 여부에 따라 범위가 다르다.
+  - 분기 호출의 `total_cost_usd`와 `modelUsage`에는 원본 세션의 누적 사용량이 포함된다.
+  - 최상위 `usage` 객체의 네 토큰 필드만 이번 실행의 전체 API 호출 합계다.
+    - 필드는 `input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `output_tokens`다.
+  - `usage.iterations`는 마지막 API 호출만 포함하므로 사용하지 않는다.
+  - 비분기 호출(판정 모델, 갈무리 선별 모델)의 `total_cost_usd`는 해당 호출의 단독 비용이다.
+  - 분기 호출 로그에는 누적 비용을 빼고 최상위 `usage` 토큰만 기록하며, 비분기 호출에는 토큰과 `total_cost_usd`를 함께 기록한다.
 
 ## 훅 스모크 테스트
 

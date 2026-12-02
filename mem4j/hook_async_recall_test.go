@@ -100,6 +100,9 @@ func TestPostToolUseDeliversAsyncRecallAndFiltersInjected(t *testing.T) {
 			t.Fatalf("missing key %q in state (session=%v turn=%v)", wantKey, st.InjectedKeys, st.Turn.InjectedKeys)
 		}
 	}
+	if len(st.Turn.InjectedItems) != 2 || st.Turn.InjectedItems[0].Body != "잠금 본문" || st.Turn.InjectedItems[1].Body != "새 사실 본문" {
+		t.Fatalf("unexpected Turn.InjectedItems: %+v", st.Turn.InjectedItems)
+	}
 }
 
 func TestPostToolUseDeletesStaleAsyncRecallAndUserPromptCleansLeftover(t *testing.T) {
@@ -165,5 +168,31 @@ func TestPostToolUseEmitsAsyncRecallWhenStateLockHeld(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "kept body") || strings.Contains(stdout.String(), "dup body") {
 		t.Fatalf("expected unlocked fallback emission, got %q", stdout.String())
+	}
+}
+
+func TestClaudeSessionStartClearsSessionEnded(t *testing.T) {
+	dir := t.TempDir()
+	scratchDir := filepath.Join(dir, "scratch")
+	cfgPath := filepath.Join(dir, "config.json")
+	logPath := filepath.Join(dir, "hook.log")
+	if err := os.WriteFile(cfgPath, []byte(`{"scopes":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	statePath, _ := resolveSessionStatePath(false, scratchDir, "sess-resume", "")
+	if err := saveSessionState(statePath, sessionState{SessionEnded: true}); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	in := `{"session_id":"sess-resume","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"source":"resume","model":"claude-opus-5-5"}`
+	if err := run([]string{"hook", "claude-session-start", "-config", cfgPath, "-log", logPath}, strings.NewReader(in), &stdout, &stderr); err != nil {
+		t.Fatalf("claude-session-start failed: %v (stderr=%q)", err, stderr.String())
+	}
+	st, err := loadSessionState(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.SessionEnded {
+		t.Fatal("expected claude-session-start to clear SessionEnded")
 	}
 }

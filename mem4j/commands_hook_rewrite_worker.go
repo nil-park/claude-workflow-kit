@@ -99,10 +99,14 @@ func runRewriteWorkerHook(jobPath string, stderr io.Writer) {
 	}
 	logPath = job.LogPath
 	entry.ActiveScopes = job.ActiveScopes
+	if !checkWorkerSwitches(job.ConfigPath, &entry) {
+		return
+	}
 
 	rewriteStart := time.Now()
-	query, err := claudecli.RunRewrite(context.Background(), job.SessionID, job.MainModel, job.Prompt)
+	query, rewriteMetrics, err := claudecli.RunRewrite(context.Background(), job.SessionID, job.MainModel, job.Prompt)
 	entry.RewriteMs = time.Since(rewriteStart).Milliseconds()
+	entry.RewriteTokens = tokenUsageFromCLI(rewriteMetrics.Tokens)
 	if err != nil {
 		logWorkerError(&entry, stderr, err)
 		return
@@ -150,6 +154,8 @@ func runRewriteWorkerHook(jobPath string, stderr io.Writer) {
 	if len(newS)+len(newE) > 0 {
 		outcome, judgeErr := runJudgeFilter(context.Background(), job.Prompt, job.ActiveScopes, newS, newE, claudecli.RunJudge)
 		entry.JudgeMs = outcome.judgeMs
+		entry.JudgeTokens = tokenUsageFromCLI(outcome.metrics.Tokens)
+		entry.JudgeCostUSD = outcome.metrics.CostUSD
 		entry.JudgeCandidates = outcome.candidateKeys
 		entry.JudgeKept = outcome.keptKeys
 		entry.JudgeDropped = outcome.droppedKeys

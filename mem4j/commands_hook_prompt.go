@@ -84,6 +84,14 @@ func runPromptHook(action string, isAgy bool, opts hookOptions, stdin io.Reader,
 		failOpenHook(isAgy, &entry, stdout, stderr, fmt.Errorf("decode stdin: %w", err))
 		return
 	}
+	if !loadHookConfigBestEffort(opts.configPath).memoryEnabled() {
+		entry.Status = "skipped"
+		entry.Reason = "memory_disabled"
+		if isAgy {
+			writeAgyEmptyOutput(stdout)
+		}
+		return
+	}
 	statePath, _ := resolveSessionStatePath(isAgy, in.sessionDir, in.sessionID, opts.stateDir)
 	if isAgy {
 		runAgyPromptHook(opts, in, statePath, &entry, stdout, stderr)
@@ -112,7 +120,7 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 		writeAgyEmptyOutput(stdout)
 		return
 	}
-	activeScopes := resolvePromptScopes(opts.configPath, st.Scopes, in.workDirs, entry, stderr)
+	_, activeScopes := resolvePromptConfigAndScopes(opts.configPath, st.Scopes, in.workDirs, entry, stderr)
 
 	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
 	defer cancel()
@@ -151,7 +159,7 @@ func runAgyPromptHook(opts hookOptions, in promptHookInput, statePath string, en
 	}
 }
 
-func resolvePromptScopes(configPath string, stateScopes, workDirs []string, entry *hookLogEntry, stderr io.Writer) []string {
+func resolvePromptConfigAndScopes(configPath string, stateScopes, workDirs []string, entry *hookLogEntry, stderr io.Writer) (hookConfig, []string) {
 	cfg, cfgErr := loadHookConfig(configPath)
 	if cfgErr != nil && !errors.Is(cfgErr, os.ErrNotExist) {
 		entry.Status = "error"
@@ -160,7 +168,7 @@ func resolvePromptScopes(configPath string, stateScopes, workDirs []string, entr
 	}
 	activeScopes := mergeScopeSlices(stateScopes, resolveConfiguredScopes(cfg, workDirs))
 	entry.ActiveScopes = activeScopes
-	return activeScopes
+	return cfg, activeScopes
 }
 
 func decodePromptInput(isAgy bool, stdin io.Reader) (promptHookInput, error) {

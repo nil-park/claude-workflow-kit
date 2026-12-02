@@ -59,13 +59,16 @@ GOBIN=<bin-dir의 절대 경로> go install github.com/nil-park/claude-workflow-
 }
 ```
 
+- 선택 불리언 키 `memory`(기본값 `true`)를 `false`로 설정하면 모든 `mem4j hook` 동작을 끌 수 있다.
+- 선택 불리언 키 `forkWorkers`(기본값 `false`)를 `true`로 설정하면 재작성 워커와 갈무리 워커의 세션 분기를 활성화한다.
+
 ## 5. CLI 훅 등록
 
 1단계에서 감지된 CLI 설정 파일에 `mem4j hook` 명령을 등록한다. 다른 훅 설정은 모두 보존한다.
 
 ### Claude Code (`claude` 확인 시)
 
-`~/.claude/settings.json`을 `~/.claude/settings.json.bak`으로 백업한 뒤 `hooks` 항목에 아래 네 이벤트를 추가한다.
+`~/.claude/settings.json`을 `~/.claude/settings.json.bak`으로 백업한 뒤 `hooks` 항목에 아래 여섯 이벤트를 추가한다.
 
 ```json
 {
@@ -106,6 +109,26 @@ GOBIN=<bin-dir의 절대 경로> go install github.com/nil-park/claude-workflow-
           {
             "type": "command",
             "command": "<bin-path> hook claude-stop"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<bin-path> hook claude-pre-compact"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<bin-path> hook claude-session-end"
           }
         ]
       }

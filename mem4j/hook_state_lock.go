@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -152,4 +153,40 @@ func filterKindByKey[T any](items []T, prefix string, keyOf func(T) string, seen
 		*added = append(*added, tk)
 	}
 	return kept
+}
+
+func pruneStaleStateFiles(dir, excludePath string, maxAge time.Duration, now time.Time) {
+	if dir == "" {
+		var err error
+		dir, err = defaultStateDir()
+		if err != nil {
+			return
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	cleanExclude := ""
+	if excludePath != "" {
+		cleanExclude = filepath.Clean(excludePath)
+	}
+	cutoff := now.Add(-maxAge)
+	for _, entry := range entries {
+		name := entry.Name()
+		isStateJSON := strings.HasSuffix(name, ".json")
+		isStateTmp := strings.HasPrefix(name, ".mem4j-state-") && strings.HasSuffix(name, ".tmp")
+		if entry.IsDir() || (!isStateJSON && !isStateTmp) {
+			continue
+		}
+		fullPath := filepath.Join(dir, name)
+		if cleanExclude != "" && filepath.Clean(fullPath) == cleanExclude {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		_ = os.Remove(fullPath)
+	}
 }

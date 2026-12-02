@@ -19,6 +19,23 @@ const (
 	JudgeSchema             = `{"type":"object","properties":{"keep":{"type":"array","items":{"type":"integer"}},"rewrite":{"type":"boolean"}},"required":["keep","rewrite"],"additionalProperties":false}`
 )
 
+type TokenUsage struct {
+	InputTokens              int `json:"input_tokens,omitempty"`
+	CacheCreationInputTokens int `json:"cache_creation_input_tokens,omitempty"`
+	CacheReadInputTokens     int `json:"cache_read_input_tokens,omitempty"`
+	OutputTokens             int `json:"output_tokens,omitempty"`
+}
+
+func (u TokenUsage) IsZero() bool {
+	return u.InputTokens == 0 && u.CacheCreationInputTokens == 0 &&
+		u.CacheReadInputTokens == 0 && u.OutputTokens == 0
+}
+
+type CallMetrics struct {
+	Tokens  TokenUsage
+	CostUSD float64
+}
+
 type JudgeResult struct {
 	Keep    []int
 	Rewrite bool
@@ -28,6 +45,16 @@ type cliEnvelope struct {
 	IsError          bool            `json:"is_error"`
 	Result           string          `json:"result"`
 	StructuredOutput json.RawMessage `json:"structured_output"`
+	Usage            *TokenUsage     `json:"usage"`
+	TotalCostUSD     float64         `json:"total_cost_usd"`
+}
+
+func (e cliEnvelope) metrics() CallMetrics {
+	m := CallMetrics{CostUSD: e.TotalCostUSD}
+	if e.Usage != nil {
+		m.Tokens = *e.Usage
+	}
+	return m
 }
 
 func JudgeArgs() []string {
@@ -56,15 +83,15 @@ func RewriteArgs(sessionID, model string) []string {
 	}
 }
 
-func ParseJudgeOutput(raw []byte) (JudgeResult, error) {
+func extractStructuredPayload(raw []byte, label string) ([]byte, CallMetrics, error) {
 	var env cliEnvelope
 	if err := json.Unmarshal(bytes.TrimSpace(raw), &env); err != nil {
-		return JudgeResult{}, fmt.Errorf("parse claude judge envelope: %w", err)
+		return nil, CallMetrics{}, fmt.Errorf("parse claude %s envelope: %w", label, err)
 	}
+	metrics := env.metrics()
 	if env.IsError {
-		return JudgeResult{}, fmt.Errorf("claude judge returned error: %s", strings.TrimSpace(env.Result))
+		return nil, metrics, fmt.Errorf("claude %s returned error: %s", label, strings.TrimSpace(env.Result))
 	}
-
 	payload := bytes.TrimSpace(env.StructuredOutput)
 	if len(payload) == 0 || bytes.Equal(payload, []byte("null")) {
 		if trimmed := strings.TrimSpace(env.Result); trimmed != "" {
@@ -72,55 +99,63 @@ func ParseJudgeOutput(raw []byte) (JudgeResult, error) {
 		}
 	}
 	if len(payload) == 0 {
-		return JudgeResult{}, errors.New("claude judge output missing structured_output")
+		return nil, metrics, fmt.Errorf("claude %s output missing structured_output", label)
 	}
+	return payload, metrics, nil
+}
 
+func ParseJudgeOutput(raw []byte) (JudgeResult, CallMetrics, error) {
+	payload, metrics, err := extractStructuredPayload(raw, "judge")
+	if err != nil {
+		return JudgeResult{}, metrics, err
+	}
 	var parsed struct {
 		Keep    []int `json:"keep"`
 		Rewrite *bool `json:"rewrite"`
 	}
 	if err := json.Unmarshal(payload, &parsed); err != nil {
-		return JudgeResult{}, fmt.Errorf("parse claude judge payload: %w", err)
+		return JudgeResult{}, metrics, fmt.Errorf("parse claude judge payload: %w", err)
 	}
 	if parsed.Keep == nil || parsed.Rewrite == nil {
-		return JudgeResult{}, errors.New("claude judge output missing required fields")
+		return JudgeResult{}, metrics, errors.New("claude judge output missing required fields")
 	}
-	return JudgeResult{Keep: parsed.Keep, Rewrite: *parsed.Rewrite}, nil
+	return JudgeResult{Keep: parsed.Keep, Rewrite: *parsed.Rewrite}, metrics, nil
 }
 
-func ParseRewriteOutput(raw []byte) (string, error) {
+func ParseRewriteOutput(raw []byte) (string, CallMetrics, error) {
 	var env cliEnvelope
 	if err := json.Unmarshal(bytes.TrimSpace(raw), &env); err != nil {
-		return "", fmt.Errorf("parse claude rewrite envelope: %w", err)
+		return "", CallMetrics{}, fmt.Errorf("parse claude rewrite envelope: %w", err)
 	}
+	metrics := env.metrics()
 	if env.IsError {
-		return "", fmt.Errorf("claude rewrite returned error: %s", strings.TrimSpace(env.Result))
+		return "", metrics, fmt.Errorf("claude rewrite returned error: %s", strings.TrimSpace(env.Result))
 	}
-	return strings.TrimSpace(env.Result), nil
+	return strings.TrimSpace(env.Result), metrics, nil
 }
 
-func RunJudge(ctx context.Context, prompt string, activeScopes []string, candidates []JudgeCandidate) (JudgeResult, error) {
+func RunJudge(ctx context.Context, prompt string, activeScopes []string, candidates []JudgeCandidate) (JudgeResult, CallMetrics, error) {
 	runCtx, cancel := context.WithTimeout(ctx, JudgeTimeout)
 	defer cancel()
 	out, err := runClaude(runCtx, JudgeArgs(), BuildJudgeInput(prompt, activeScopes, candidates))
 	if err != nil {
-		return JudgeResult{}, err
+		return JudgeResult{}, CallMetrics{}, err
 	}
 	return ParseJudgeOutput(out)
 }
 
-func RunRewrite(ctx context.Context, sessionID, model, prompt string) (string, error) {
+func RunRewrite(ctx context.Context, sessionID, model, prompt string) (string, CallMetrics, error) {
 	if strings.TrimSpace(sessionID) == "" {
-		return "", errors.New("session ID is required for rewrite worker")
+		return "", CallMetrics{}, errors.New("session ID is required for rewrite worker")
 	}
 	if strings.TrimSpace(model) == "" {
-		return "", errors.New("model is required for rewrite worker")
+		return "", CallMetrics{}, errors.New("model is required for rewrite worker")
 	}
 	runCtx, cancel := context.WithTimeout(ctx, RewriteTimeout)
 	defer cancel()
 	out, err := runClaude(runCtx, RewriteArgs(sessionID, model), BuildRewriteInput(prompt))
 	if err != nil {
-		return "", err
+		return "", CallMetrics{}, err
 	}
 	return ParseRewriteOutput(out)
 }
