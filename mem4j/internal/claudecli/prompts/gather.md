@@ -24,4 +24,7 @@ Use the `mem4j` CLI via Bash to inspect, store, and correct memory nodes in plac
 
 - For each listed turn, determine which keys in `injectedKeys` were actually used during that turn and report them in `usage`.
 - Report one concise summary line per stored or corrected item in `changes`.
-- Return only JSON matching the required schema.
+- End with exactly one JSON object and no other text, using these exact fields:
+  - `changes`: array of strings
+  - `instructionProposals`: array of objects with `scopes` (array of strings), `title` (string), `body` (string), and `reason` (string)
+  - `usage`: array of objects with `turn` (integer) and `usedKeys` (array of strings)

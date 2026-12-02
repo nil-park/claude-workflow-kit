@@ -1,6 +1,7 @@
 package claudecli
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -32,10 +33,13 @@ func TestGatherGateAndGatherArgs(t *testing.T) {
 		"--allowedTools", "Bash(mem4j *)",
 		"--permission-mode", "dontAsk",
 		"--output-format", "json",
-		"--json-schema", GatherReportSchema,
 	}
-	if got := GatherArgs("sess-9", "opus"); !slices.Equal(got, wantGather) {
-		t.Fatalf("GatherArgs() =\n  %v\nwant:\n  %v", got, wantGather)
+	gotGather := GatherArgs("sess-9", "opus")
+	if !slices.Equal(gotGather, wantGather) {
+		t.Fatalf("GatherArgs() =\n  %v\nwant:\n  %v", gotGather, wantGather)
+	}
+	if slices.Contains(gotGather, "--json-schema") {
+		t.Fatalf("GatherArgs must not include --json-schema: %v", gotGather)
 	}
 }
 
@@ -76,39 +80,62 @@ func TestParseGatherGateOutput(t *testing.T) {
 }
 
 func TestParseGatherOutput(t *testing.T) {
-	validRaw := `{"is_error":false,"structured_output":{` +
-		`"changes":["Created statement: Windows console flag"],` +
-		`"instructionProposals":[{"scopes":["박광석","코드 작성"],"title":"Go 규칙","body":"200줄 이하","reason":"새 규칙"}],` +
-		`"usage":[{"turn":2,"usedKeys":["reminder:r1"]}]},` +
-		`"usage":{"input_tokens":100,"cache_creation_input_tokens":200,"cache_read_input_tokens":5000,"output_tokens":300},"total_cost_usd":0.45}`
-	got, metrics, err := ParseGatherOutput([]byte(validRaw))
-	if err != nil {
-		t.Fatalf("ParseGatherOutput failed: %v", err)
+	plainJSON := `{"changes":["Created statement: Windows console flag"],"instructionProposals":[{"scopes":["박광석","코드 작성"],"title":"Go 규칙","body":"200줄 이하","reason":"새 규칙"}],"usage":[{"turn":2,"usedKeys":["reminder:r1"]}]}`
+	validCases := []struct {
+		name   string
+		result string
+	}{
+		{"plain JSON text", plainJSON},
+		{"fenced JSON block", "```json\n" + plainJSON + "\n```"},
+		{"prose around JSON", "Done checking {notes}.\n" + plainJSON + "\nAll finished."},
+		{"prose with earlier JSON takes last", `First draft {"ignored":true}. Final:` + "\n" + plainJSON},
 	}
-	if len(got.Changes) != 1 || len(got.InstructionProposals) != 1 || len(got.Usage) != 1 {
-		t.Fatalf("unexpected report: %+v", got)
-	}
-	if got.InstructionProposals[0].Title != "Go 규칙" || got.Usage[0].Turn != 2 {
-		t.Fatalf("unexpected fields: %+v", got)
-	}
-	if metrics.Tokens != (TokenUsage{InputTokens: 100, CacheCreationInputTokens: 200, CacheReadInputTokens: 5000, OutputTokens: 300}) {
-		t.Fatalf("unexpected gather metrics: %+v", metrics)
+	for _, tc := range validCases {
+		t.Run(tc.name, func(t *testing.T) {
+			envBytes, err := json.Marshal(map[string]any{
+				"is_error": false,
+				"result":   tc.result,
+				"usage": map[string]int{
+					"input_tokens":                100,
+					"cache_creation_input_tokens": 200,
+					"cache_read_input_tokens":     5000,
+					"output_tokens":               300,
+				},
+				"total_cost_usd": 0.45,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, metrics, err := ParseGatherOutput(envBytes)
+			if err != nil {
+				t.Fatalf("ParseGatherOutput failed: %v", err)
+			}
+			if len(got.Changes) != 1 || len(got.InstructionProposals) != 1 || len(got.Usage) != 1 {
+				t.Fatalf("unexpected report: %+v", got)
+			}
+			if got.InstructionProposals[0].Title != "Go 규칙" || got.Usage[0].Turn != 2 {
+				t.Fatalf("unexpected fields: %+v", got)
+			}
+			if metrics.Tokens != (TokenUsage{InputTokens: 100, CacheCreationInputTokens: 200, CacheReadInputTokens: 5000, OutputTokens: 300}) {
+				t.Fatalf("unexpected gather metrics: %+v", metrics)
+			}
+		})
 	}
 
-	fallbackRaw := `{"is_error":false,"result":"{\"changes\":[],\"instructionProposals\":[],\"usage\":[]}"}`
-	if _, _, err := ParseGatherOutput([]byte(fallbackRaw)); err != nil {
-		t.Fatalf("fallback parse failed: %v", err)
+	_, errMetrics, err := ParseGatherOutput([]byte(`{"is_error":true,"result":"failed","usage":{"input_tokens":12,"output_tokens":3}}`))
+	if err == nil || errMetrics.Tokens.InputTokens != 12 || errMetrics.Tokens.OutputTokens != 3 {
+		t.Fatalf("error envelope metrics = %+v err = %v", errMetrics, err)
 	}
 
 	for _, tc := range []struct {
 		name string
 		raw  string
 	}{
-		{"is_error", `{"is_error":true,"result":"failed"}`},
-		{"missing usage", `{"is_error":false,"structured_output":{"changes":[],"instructionProposals":[]}}`},
-		{"missing proposal reason", `{"is_error":false,"structured_output":{"changes":[],"instructionProposals":[{"scopes":["a"],"title":"t","body":"b"}],"usage":[]}}`},
-		{"missing usage turn", `{"is_error":false,"structured_output":{"changes":[],"instructionProposals":[],"usage":[{"usedKeys":[]}]}}`},
-		{"null changes", `{"is_error":false,"structured_output":{"changes":null,"instructionProposals":[],"usage":[]}}`},
+		{"no JSON in result", `{"is_error":false,"result":"nothing to report"}`},
+		{"missing usage", `{"is_error":false,"result":"{\"changes\":[],\"instructionProposals\":[]}"}`},
+		{"missing proposal reason", `{"is_error":false,"result":"{\"changes\":[],\"instructionProposals\":[{\"scopes\":[\"a\"],\"title\":\"t\",\"body\":\"b\"}],\"usage\":[]}"}`},
+		{"missing usage turn", `{"is_error":false,"result":"{\"changes\":[],\"instructionProposals\":[],\"usage\":[{\"usedKeys\":[]}]}"}`},
+		{"null changes", `{"is_error":false,"result":"{\"changes\":null,\"instructionProposals\":[],\"usage\":[]}"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if rep, _, err := ParseGatherOutput([]byte(tc.raw)); err == nil {

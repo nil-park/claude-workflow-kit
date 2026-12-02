@@ -122,8 +122,8 @@
   - 상태 파일의 `lastGatheredTurn`보다 큰 턴만 턴 기록 파일에서 읽어 처리하며, 같은 턴 번호는 마지막 줄을 사용한다.
     - 성공 뒤에는 처리한 가장 높은 턴 번호로 `lastGatheredTurn`을 올리되, 병렬 `PreCompact` 실행을 고려해 값을 낮추지는 않는다.
   - 분기 실행은 15분 타임아웃과 `--tools "Bash"`, `--allowedTools "Bash(mem4j *)"` 옵션을 적용한다.
-    - 권한과 출력은 `--permission-mode dontAsk`와 `--json-schema`로 지정한다.
-    - 보고 스키마는 `changes`, `instructionProposals`, `usage` 세 필드로 구성한다.
+    - 권한과 출력은 `--permission-mode dontAsk`와 `--output-format json`으로 지정하며 `--json-schema`는 사용하지 않는다.
+    - 보고는 최종 응답 텍스트의 JSON 객체로 받으며, `changes`, `instructionProposals`, `usage` 세 필드로 구성한다.
     - `instructionProposals`는 `scopes`·`title`·`body`·`reason`을, `usage`는 `turn`·`usedKeys`를 포함한다.
     - `mem4j` 프로세스가 `changes`는 알림 파일에, `instructionProposals`는 `mem4j-pending-instructions.jsonl`에 쓴다.
     - 처리한 턴마다 `"kind": "gather"` 턴 기록을 덧붙이되, `usedKeys`는 턴별로 적고 `changes`는 해당 패스의 가장 높은 턴 기록에만 한 번 적는다.
@@ -147,6 +147,7 @@
 - 도구 사용을 제한하는 방법에 따라 캐시 유지 여부가 다르다.
   - `--tools`로 도구를 지정하거나 `--settings`로 `PreToolUse` 훅을 추가하면 캐시가 유지된다.
   - `--disallowedTools`나 `permissions.deny`로 도구를 금지하면 캐시가 무효화된다.
+  - `--json-schema`도 도구 목록을 바꿔 캐시를 무효화하므로 분기 워커에서는 사용하지 않는다.
 - 분기 세션에서도 메인 세션과 같은 훅이 실행된다.
 - `claude -p --output-format json`의 토큰과 비용 필드는 분기 여부에 따라 범위가 다르다.
   - 분기 호출의 `total_cost_usd`와 `modelUsage`에는 원본 세션의 누적 사용량이 포함된다.

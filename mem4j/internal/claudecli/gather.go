@@ -1,6 +1,7 @@
 package claudecli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,8 +14,7 @@ const (
 	GatherGateTimeout = 20 * time.Second
 	GatherTimeout     = 15 * time.Minute
 
-	GatherGateSchema   = `{"type":"object","properties":{"gather":{"type":"boolean"}},"required":["gather"],"additionalProperties":false}`
-	GatherReportSchema = `{"type":"object","properties":{"changes":{"type":"array","items":{"type":"string"}},"instructionProposals":{"type":"array","items":{"type":"object","properties":{"scopes":{"type":"array","items":{"type":"string"}},"title":{"type":"string"},"body":{"type":"string"},"reason":{"type":"string"}},"required":["scopes","title","body","reason"],"additionalProperties":false}},"usage":{"type":"array","items":{"type":"object","properties":{"turn":{"type":"integer"},"usedKeys":{"type":"array","items":{"type":"string"}}},"required":["turn","usedKeys"],"additionalProperties":false}}},"required":["changes","instructionProposals","usage"],"additionalProperties":false}`
+	GatherGateSchema = `{"type":"object","properties":{"gather":{"type":"boolean"}},"required":["gather"],"additionalProperties":false}`
 )
 
 type InjectedMemory struct {
@@ -72,7 +72,6 @@ func GatherArgs(sessionID, model string) []string {
 		"--allowedTools", "Bash(mem4j *)",
 		"--permission-mode", "dontAsk",
 		"--output-format", "json",
-		"--json-schema", GatherReportSchema,
 	}
 }
 
@@ -93,8 +92,41 @@ func ParseGatherGateOutput(raw []byte) (bool, CallMetrics, error) {
 	return *parsed.Gather, metrics, nil
 }
 
+func extractLastJSONObject(text string) ([]byte, error) {
+	var last []byte
+	for i := 0; i < len(text); {
+		idx := strings.IndexByte(text[i:], '{')
+		if idx < 0 {
+			break
+		}
+		start := i + idx
+		dec := json.NewDecoder(strings.NewReader(text[start:]))
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err == nil && len(raw) > 0 && raw[0] == '{' {
+			last = bytes.TrimSpace(raw)
+			if offset := int(dec.InputOffset()); offset > 0 {
+				i = start + offset
+				continue
+			}
+		}
+		i = start + 1
+	}
+	if len(last) == 0 {
+		return nil, errors.New("claude gather output missing JSON object")
+	}
+	return last, nil
+}
+
 func ParseGatherOutput(raw []byte) (GatherReport, CallMetrics, error) {
-	payload, metrics, err := extractStructuredPayload(raw, "gather")
+	var env cliEnvelope
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &env); err != nil {
+		return GatherReport{}, CallMetrics{}, fmt.Errorf("parse claude gather envelope: %w", err)
+	}
+	metrics := env.metrics()
+	if env.IsError {
+		return GatherReport{}, metrics, fmt.Errorf("claude gather returned error: %s", strings.TrimSpace(env.Result))
+	}
+	payload, err := extractLastJSONObject(env.Result)
 	if err != nil {
 		return GatherReport{}, metrics, err
 	}
@@ -154,11 +186,8 @@ func RunGatherGate(ctx context.Context, prompt, lastAssistantMsg string, injecte
 }
 
 func RunGather(ctx context.Context, sessionID, model string, turns []GatherTurnInput) (GatherReport, CallMetrics, error) {
-	if strings.TrimSpace(sessionID) == "" {
-		return GatherReport{}, CallMetrics{}, errors.New("session ID is required for gathering worker")
-	}
-	if strings.TrimSpace(model) == "" {
-		return GatherReport{}, CallMetrics{}, errors.New("model is required for gathering worker")
+	if strings.TrimSpace(sessionID) == "" || strings.TrimSpace(model) == "" {
+		return GatherReport{}, CallMetrics{}, errors.New("session ID and model are required for gathering worker")
 	}
 	runCtx, cancel := context.WithTimeout(ctx, GatherTimeout)
 	defer cancel()
