@@ -70,9 +70,10 @@ func parseStopHook(args []string, stdin io.Reader) (parsedCommand, error) {
 func runStopHook(configPath, logPath, stateDir, turnsDir string, stdin io.Reader, stderr io.Writer) {
 	start := time.Now()
 	entry := hookLogEntry{Event: "claude-stop", Status: "ok"}
+	sessionID := ""
 	defer func() {
 		entry.DurationMs = time.Since(start).Milliseconds()
-		appendHookLog(logPath, entry)
+		appendHookLog(logPath, sessionID, entry)
 	}()
 
 	cfg := loadHookConfigBestEffort(configPath)
@@ -94,6 +95,7 @@ func runStopHook(configPath, logPath, stateDir, turnsDir string, stdin io.Reader
 		entry.Reason = "no_session_id"
 		return
 	}
+	sessionID = in.SessionID
 
 	statePath, _ := resolveSessionStatePath(false, in.ScratchpadDir, in.SessionID, stateDir)
 	var st sessionState
@@ -106,6 +108,7 @@ func runStopHook(configPath, logPath, stateDir, turnsDir string, stdin io.Reader
 		fmt.Fprintln(stderr, "mem4j hook:", err)
 		st, _ = loadSessionState(statePath)
 	}
+	entry.Turn = st.Turn.Index
 
 	respIdents := extractInlineCodeIdentifiers(in.LastAssistantMessage)
 	mergedIdents := appendUniqueStrings(st.Turn.Identifiers, respIdents)

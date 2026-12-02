@@ -23,24 +23,26 @@ func TestMemoryDisabledSkipsEveryHookSubcommand(t *testing.T) {
 	turnsDir := filepath.Join(dir, "turns")
 
 	cases := []struct {
-		action     string
-		extraFlags []string
-		stdin      string
-		wantOut    string
+		action        string
+		extraFlags    []string
+		stdin         string
+		wantOut       string
+		wantSessionID string
 	}{
-		{"claude-session-start", nil, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `}`, ""},
-		{"agy-session-start", nil, `{"conversationId":"c1","artifactDirectoryPath":` + mustJSON(t, scratchDir) + `}`, "{}\n"},
-		{"claude-user-prompt", nil, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"prompt":"hello world test"}`, ""},
-		{"agy-pre-invocation", nil, `{"conversationId":"c1","artifactDirectoryPath":` + mustJSON(t, scratchDir) + `,"lastUserInput":"hello world test"}`, "{}\n"},
-		{"claude-post-tool-use", nil, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"tool_name":"Bash","tool_input":{"command":"go test"}}`, ""},
-		{"claude-stop", []string{"-turns-dir", turnsDir}, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"last_assistant_message":"done"}`, ""},
-		{"claude-pre-compact", []string{"-turns-dir", turnsDir}, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `}`, ""},
-		{"claude-session-end", []string{"-turns-dir", turnsDir}, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `}`, ""},
+		{"claude-session-start", nil, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `}`, "", "s1"},
+		{"agy-session-start", nil, `{"conversationId":"c1","artifactDirectoryPath":` + mustJSON(t, scratchDir) + `}`, "{}\n", "c1"},
+		{"claude-user-prompt", nil, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"prompt":"hello world test"}`, "", "s1"},
+		{"agy-pre-invocation", nil, `{"conversationId":"c1","artifactDirectoryPath":` + mustJSON(t, scratchDir) + `,"lastUserInput":"hello world test"}`, "{}\n", "c1"},
+		{"claude-post-tool-use", nil, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"tool_name":"Bash","tool_input":{"command":"go test"}}`, "", ""},
+		{"claude-stop", []string{"-turns-dir", turnsDir}, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `,"last_assistant_message":"done"}`, "", ""},
+		{"claude-pre-compact", []string{"-turns-dir", turnsDir}, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `}`, "", ""},
+		{"claude-session-end", []string{"-turns-dir", turnsDir}, `{"session_id":"s1","scratchpad_dir":` + mustJSON(t, scratchDir) + `}`, "", ""},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.action, func(t *testing.T) {
-			logPath := filepath.Join(dir, tc.action+".log")
+			subDir := t.TempDir()
+			logPath := filepath.Join(subDir, "hook.log")
 			args := append([]string{"hook", tc.action, "-config", cfgPath, "-log", logPath}, tc.extraFlags...)
 			var stdout, stderr bytes.Buffer
 			if err := run(args, strings.NewReader(tc.stdin), &stdout, &stderr); err != nil {
@@ -49,9 +51,13 @@ func TestMemoryDisabledSkipsEveryHookSubcommand(t *testing.T) {
 			if stdout.String() != tc.wantOut {
 				t.Fatalf("%s stdout = %q, want %q", tc.action, stdout.String(), tc.wantOut)
 			}
-			raw, err := os.ReadFile(logPath)
+			wantPath := logPath
+			if tc.wantSessionID != "" {
+				wantPath = filepath.Join(subDir, "logs", tc.wantSessionID+".jsonl")
+			}
+			raw, err := os.ReadFile(wantPath)
 			if err != nil {
-				t.Fatalf("%s log missing: %v", tc.action, err)
+				t.Fatalf("%s log missing at %s: %v", tc.action, wantPath, err)
 			}
 			var entry hookLogEntry
 			if err := json.Unmarshal(bytes.TrimSpace(raw), &entry); err != nil {
@@ -88,17 +94,21 @@ func TestForkWorkersSwitchDecidesJobCreationAndPreservesTurnAndSessionEnd(t *tes
 		{"claude-pre-compact", `{"session_id":"s-off","scratchpad_dir":` + mustJSON(t, scratchDir) + `}`},
 		{"claude-session-end", `{"session_id":"s-off","scratchpad_dir":` + mustJSON(t, scratchDir) + `}`},
 	} {
-		logPath := filepath.Join(dir, tc.action+"-off.log")
+		subDir := t.TempDir()
+		logPath := filepath.Join(subDir, "hook.log")
 		var stdout, stderr bytes.Buffer
 		args := []string{"hook", tc.action, "-config", offCfg, "-log", logPath, "-turns-dir", turnsDir}
 		if err := run(args, strings.NewReader(tc.stdin), &stdout, &stderr); err != nil {
 			t.Fatalf("%s failed: %v", tc.action, err)
 		}
-		raw, _ := os.ReadFile(logPath)
+		raw, err := os.ReadFile(filepath.Join(subDir, "logs", "s-off.jsonl"))
+		if err != nil {
+			t.Fatalf("%s session log missing: %v", tc.action, err)
+		}
 		var entry hookLogEntry
 		_ = json.Unmarshal(bytes.TrimSpace(raw), &entry)
-		if entry.WorkerStarted {
-			t.Fatalf("%s unexpectedly started worker with forkWorkers off", tc.action)
+		if entry.WorkerStarted || entry.Turn != 1 {
+			t.Fatalf("%s unexpected entry with forkWorkers off: %+v", tc.action, entry)
 		}
 	}
 

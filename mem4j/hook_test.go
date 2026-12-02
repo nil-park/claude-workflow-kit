@@ -107,7 +107,7 @@ func TestHookShortPromptAndFailOpen(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	if err := run(
-		[]string{"hook", "claude-user-prompt", "-log", logPath},
+		[]string{"hook", "claude-user-prompt", "-state-dir", filepath.Join(dir, "state"), "-log", logPath},
 		strings.NewReader(`{"session_id":"s1","cwd":"C:/Git/claude-workflow-kit","prompt":"응"}`),
 		&stdout, &stderr,
 	); err != nil || stdout.Len() != 0 {
@@ -135,17 +135,19 @@ func TestHookShortPromptAndFailOpen(t *testing.T) {
 		t.Fatalf("agy missing config: err=%v stdout=%q", err, stdout.String())
 	}
 
-	rawLog, err := os.ReadFile(logPath)
+	claudeLog, err := os.ReadFile(filepath.Join(dir, "logs", "s1.jsonl"))
+	var claudeEntry hookLogEntry
+	if err != nil || json.Unmarshal(bytes.TrimSpace(claudeLog), &claudeEntry) != nil || claudeEntry.Reason != "short_prompt" || claudeEntry.Turn != 1 {
+		t.Fatalf("unexpected claude log entry: %+v (err=%v)", claudeEntry, err)
+	}
+	agyLog, err := os.ReadFile(filepath.Join(dir, "logs", "c1.jsonl"))
 	if err != nil {
-		t.Fatalf("read hook log: %v", err)
+		t.Fatalf("read agy session log: %v", err)
 	}
-	logLines := strings.Split(strings.TrimSpace(string(rawLog)), "\n")
-	if len(logLines) != 3 {
-		t.Fatalf("expected 3 log lines, got %d", len(logLines))
-	}
+	logLines := strings.Split(strings.TrimSpace(string(agyLog)), "\n")
 	var last hookLogEntry
-	if err := json.Unmarshal([]byte(logLines[2]), &last); err != nil || last.Status != "error" {
-		t.Fatalf("unexpected last log entry: %+v (err=%v)", last, err)
+	if len(logLines) != 2 || json.Unmarshal([]byte(logLines[1]), &last) != nil || last.Status != "error" || last.Turn != 0 {
+		t.Fatalf("unexpected agy log lines=%d last=%+v", len(logLines), last)
 	}
 }
 

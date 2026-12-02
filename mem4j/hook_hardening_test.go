@@ -14,8 +14,8 @@ func TestHookLogRotation(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "hook.log")
 
-	appendHookLogWithLimit(logPath, hookLogEntry{Event: "first", Status: "ok"}, 50)
-	appendHookLogWithLimit(logPath, hookLogEntry{Event: "second", Status: "ok"}, 50)
+	appendHookLogWithLimit(logPath, "", hookLogEntry{Event: "first", Status: "ok"}, 50)
+	appendHookLogWithLimit(logPath, "", hookLogEntry{Event: "second", Status: "ok"}, 50)
 
 	backupRaw, err := os.ReadFile(logPath + ".1")
 	if err != nil {
@@ -128,7 +128,7 @@ func TestPromptHookLogsInvalidConfigError(t *testing.T) {
 	logPath := filepath.Join(dir, "hook.log")
 	var stdout, stderr bytes.Buffer
 	err := run(
-		[]string{"hook", "claude-user-prompt", "-config", badCfg, "-credentials", filepath.Join(dir, "missing.txt"), "-log", logPath},
+		[]string{"hook", "claude-user-prompt", "-config", badCfg, "-credentials", filepath.Join(dir, "missing.txt"), "-state-dir", filepath.Join(dir, "state"), "-log", logPath},
 		strings.NewReader(`{"session_id":"s1","prompt":"변경 사항 커밋해줘"}`),
 		&stdout, &stderr,
 	)
@@ -138,7 +138,7 @@ func TestPromptHookLogsInvalidConfigError(t *testing.T) {
 	if !strings.Contains(stderr.String(), "parse hook config") {
 		t.Fatalf("expected config parse error on stderr, got: %q", stderr.String())
 	}
-	raw, err := os.ReadFile(logPath)
+	raw, err := os.ReadFile(filepath.Join(dir, "logs", "s1.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestPromptHookLogsInvalidConfigError(t *testing.T) {
 	if err := json.Unmarshal(bytes.TrimSpace(raw), &entry); err != nil {
 		t.Fatal(err)
 	}
-	if entry.Status != "error" || !strings.Contains(entry.Error, "parse hook config") {
-		t.Fatalf("expected config parse error preserved in hook.log, got: %+v", entry)
+	if entry.Status != "error" || !strings.Contains(entry.Error, "parse hook config") || entry.Turn != 1 {
+		t.Fatalf("expected config parse error and turn=1 in session log, got: %+v", entry)
 	}
 }

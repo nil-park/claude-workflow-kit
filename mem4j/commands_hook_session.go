@@ -51,9 +51,10 @@ func parseSessionStartHook(action string, args []string, stdin io.Reader) (parse
 func runSessionStartHook(action string, isAgy bool, opts hookOptions, stdin io.Reader, stdout, stderr io.Writer) {
 	start := time.Now()
 	entry := hookLogEntry{Event: action, Status: "ok"}
+	sessionID := ""
 	defer func() {
 		entry.DurationMs = time.Since(start).Milliseconds()
-		appendHookLog(opts.logPath, entry)
+		appendHookLog(opts.logPath, sessionID, entry)
 	}()
 
 	in, err := decodeSessionStartInput(isAgy, stdin)
@@ -61,6 +62,7 @@ func runSessionStartHook(action string, isAgy bool, opts hookOptions, stdin io.R
 		failOpenHook(isAgy, &entry, stdout, stderr, fmt.Errorf("decode stdin: %w", err))
 		return
 	}
+	sessionID = in.sessionID
 	cfg, err := loadHookConfig(opts.configPath)
 	if err != nil {
 		failOpenHook(isAgy, &entry, stdout, stderr, err)

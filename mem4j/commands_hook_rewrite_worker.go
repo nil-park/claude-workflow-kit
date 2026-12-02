@@ -85,10 +85,10 @@ func parseRewriteWorkerHook(args []string) (parsedCommand, error) {
 func runRewriteWorkerHook(jobPath string, stderr io.Writer) {
 	start := time.Now()
 	entry := hookLogEntry{Event: "claude-rewrite-worker", Status: "ok"}
-	logPath := ""
+	logPath, sessionID := "", ""
 	defer func() {
 		entry.DurationMs = time.Since(start).Milliseconds()
-		appendHookLog(logPath, entry)
+		appendHookLog(logPath, sessionID, entry)
 	}()
 
 	job, err := loadRewriteJob(jobPath)
@@ -97,7 +97,8 @@ func runRewriteWorkerHook(jobPath string, stderr io.Writer) {
 		logWorkerError(&entry, stderr, fmt.Errorf("load rewrite job: %w", err))
 		return
 	}
-	logPath = job.LogPath
+	logPath, sessionID = job.LogPath, job.SessionID
+	entry.Turn = job.TurnIndex
 	entry.ActiveScopes = job.ActiveScopes
 	if !checkWorkerSwitches(job.ConfigPath, &entry) {
 		return
@@ -106,6 +107,7 @@ func runRewriteWorkerHook(jobPath string, stderr io.Writer) {
 	rewriteStart := time.Now()
 	query, rewriteMetrics, err := claudecli.RunRewrite(context.Background(), job.SessionID, job.MainModel, job.Prompt)
 	entry.RewriteMs = time.Since(rewriteStart).Milliseconds()
+	entry.RewriteModel = job.MainModel
 	entry.RewriteTokens = tokenUsageFromCLI(rewriteMetrics.Tokens)
 	if err != nil {
 		logWorkerError(&entry, stderr, err)
@@ -154,6 +156,7 @@ func runRewriteWorkerHook(jobPath string, stderr io.Writer) {
 	if len(newS)+len(newE) > 0 {
 		outcome, judgeErr := runJudgeFilter(context.Background(), job.Prompt, job.ActiveScopes, newS, newE, claudecli.RunJudge)
 		entry.JudgeMs = outcome.judgeMs
+		entry.JudgeModel = claudecli.JudgeModel
 		entry.JudgeTokens = tokenUsageFromCLI(outcome.metrics.Tokens)
 		entry.JudgeCostUSD = outcome.metrics.CostUSD
 		entry.JudgeCandidates = outcome.candidateKeys

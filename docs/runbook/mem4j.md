@@ -83,9 +83,11 @@ echo '{"workspacePaths":["C:/Git/claude-workflow-kit"]}' | mem4j hook agy-sessio
 echo '{"conversationId":"smoke-1","workspacePaths":["C:/Git/claude-workflow-kit"],"lastUserInput":"변경 사항 커밋하고 PR 올려줘"}' | mem4j hook agy-pre-invocation
 ```
 
-- 훅 실행 이력과 필터링·유사도 점수는 `~/.config/mem4j/hook.log`에 JSONL 형식으로 누적된다.
+- 훅과 워커의 실행 이력은 세션별 파일 `~/.config/mem4j/logs/<세션 ID>.jsonl`에 JSONL 형식으로 누적된다.
+  - 세션 ID를 알기 전에 발생한 오류는 공용 `~/.config/mem4j/hook.log`에 남는다.
 
 ```bash
+tail -n 20 "$(ls -t ~/.config/mem4j/logs/*.jsonl | head -n 1)"
 tail -n 20 ~/.config/mem4j/hook.log
 ```
 

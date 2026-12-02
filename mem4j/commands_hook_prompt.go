@@ -74,9 +74,10 @@ func parsePromptHookFlags(action string, args []string) (hookOptions, error) {
 func runPromptHook(action string, isAgy bool, opts hookOptions, stdin io.Reader, stdout, stderr io.Writer) {
 	start := time.Now()
 	entry := hookLogEntry{Event: action, Status: "ok"}
+	sessionID := ""
 	defer func() {
 		entry.DurationMs = time.Since(start).Milliseconds()
-		appendHookLog(opts.logPath, entry)
+		appendHookLog(opts.logPath, sessionID, entry)
 	}()
 
 	in, err := decodePromptInput(isAgy, stdin)
@@ -84,6 +85,7 @@ func runPromptHook(action string, isAgy bool, opts hookOptions, stdin io.Reader,
 		failOpenHook(isAgy, &entry, stdout, stderr, fmt.Errorf("decode stdin: %w", err))
 		return
 	}
+	sessionID = in.sessionID
 	if !loadHookConfigBestEffort(opts.configPath).memoryEnabled() {
 		entry.Status = "skipped"
 		entry.Reason = "memory_disabled"

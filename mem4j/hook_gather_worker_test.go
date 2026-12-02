@@ -33,7 +33,7 @@ func TestGatherWorkerQueuesWhenLockedAndConsumesRerunMark(t *testing.T) {
 	_ = os.WriteFile(cfgPath, []byte(`{"forkWorkers":true}`), 0o600)
 	var entry hookLogEntry
 	var stderr bytes.Buffer
-	job := gatherJob{Trigger: "stop", SessionID: "sess-q", StatePath: statePath, ModelAlias: "opus", ConfigPath: cfgPath, TurnsDir: turnsDir}
+	job := gatherJob{Trigger: "stop", SessionID: "sess-q", StatePath: statePath, TurnIndex: 3, ModelAlias: "opus", ConfigPath: cfgPath, TurnsDir: turnsDir}
 	approveGate := func(context.Context, string, string, []claudecli.InjectedMemory) (bool, claudecli.CallMetrics, error) {
 		return true, claudecli.CallMetrics{
 			Tokens:  claudecli.TokenUsage{InputTokens: 20, CacheReadInputTokens: 100, OutputTokens: 4},
@@ -48,8 +48,8 @@ func TestGatherWorkerQueuesWhenLockedAndConsumesRerunMark(t *testing.T) {
 	if !entry.Queued || !hasGatherRerunMark(statePath) {
 		t.Fatalf("expected queued=true and rerun mark set, got entry=%+v", entry)
 	}
-	if entry.GateTokens == nil || entry.GateTokens.Input != 20 || entry.GateCostUSD != 0.0008 {
-		t.Fatalf("expected gate token/cost logged, got %+v", entry)
+	if entry.Turn != 3 || entry.GateModel != claudecli.GatherGateModel || entry.GateTokens == nil || entry.GateTokens.Input != 20 || entry.GateCostUSD != 0.0008 {
+		t.Fatalf("expected turn=3 and gate model/token/cost logged, got %+v", entry)
 	}
 	unlock()
 
@@ -75,8 +75,8 @@ func TestGatherWorkerQueuesWhenLockedAndConsumesRerunMark(t *testing.T) {
 		t.Fatalf("expected 2 passes covering 1..2, got calls=%d entry=%+v", calls, entry2)
 	}
 	wantTokens := hookTokenUsage{Input: 25, CacheCreation: 75, CacheRead: 1000, Output: 75}
-	if entry2.GatherTokens == nil || *entry2.GatherTokens != wantTokens {
-		t.Fatalf("expected summed GatherTokens %+v, got %+v", wantTokens, entry2.GatherTokens)
+	if entry2.Turn != 3 || entry2.GateModel != claudecli.GatherGateModel || entry2.GatherModel != "opus" || entry2.GatherTokens == nil || *entry2.GatherTokens != wantTokens {
+		t.Fatalf("expected turn=3, models, and summed GatherTokens %+v, got %+v", wantTokens, entry2)
 	}
 }
 

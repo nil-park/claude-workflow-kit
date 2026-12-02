@@ -14,6 +14,7 @@ import (
 const (
 	JudgeTimeout   = 20 * time.Second
 	RewriteTimeout = 90 * time.Second
+	JudgeModel     = "haiku"
 
 	DisableAllHooksSettings = `{"disableAllHooks":true}`
 	JudgeSchema             = `{"type":"object","properties":{"keep":{"type":"array","items":{"type":"integer"}},"rewrite":{"type":"boolean"}},"required":["keep","rewrite"],"additionalProperties":false}`
@@ -60,7 +61,7 @@ func (e cliEnvelope) metrics() CallMetrics {
 func JudgeArgs() []string {
 	return []string{
 		"-p",
-		"--model", "haiku",
+		"--model", JudgeModel,
 		"--no-session-persistence",
 		"--strict-mcp-config",
 		"--settings", DisableAllHooksSettings,

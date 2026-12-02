@@ -49,9 +49,12 @@
   - 임베딩 전에 트랜스크립트 맥락으로 프롬프트 질의를 보완하는 질의 증강(query augmentation)은 #100에서 다룬다.
 - 프롬프트 실행 로그와 쿼리 병렬화
   - 프롬프트 훅은 단일 쿼리 임베딩으로 `Reminder`·`Statement`·`Event` 세 읽기 쿼리를 병렬 실행해 대기 시간을 줄인다.
-  - 프롬프트 길이 필터(기준은 [실행 구조 문서](../architecture/mem4j-runtime.md#훅-연동과-로컬-설정) 참고)와 조회 결과는 `~/.config/mem4j/hook.log`에 JSONL 형식으로 기록한다.
-  - `hook.log`가 5MB를 넘으면 `hook.log.1`로 교체한 뒤 새 파일에 기록하며, 로그 쓰기가 실패해도 훅 동작은 중단하지 않는다.
-  - 이벤트, 필터 통과 여부, 활성 스코프, 매칭 키 목록, 최고 유사도 점수, 소요 시간, 오류를 남겨 `threshold` 조정 근거로 사용한다.
+  - 훅과 워커 로그는 세션 ID가 있으면 `~/.config/mem4j/logs/<세션 ID>.jsonl`에, 없으면 `~/.config/mem4j/hook.log`에 JSONL 형식으로 기록한다.
+    - `agy` 훅은 `conversationId`를 파일 이름으로 사용한다.
+  - 공용 `hook.log`는 5MB를 넘으면 `hook.log.1`로 교체하며, 세션별 로그 파일에는 회전과 크기 상한을 적용하지 않는다.
+    - 로그 쓰기가 실패해도 훅 동작은 중단하지 않는다.
+  - 이벤트, 턴 번호, 필터 통과 여부, 활성 스코프, 매칭 키 목록, 최고 유사도 점수, 소요 시간, 오류를 남겨 `threshold` 조정 근거로 사용한다.
+    - 프롬프트 길이 필터 기준은 [실행 구조 문서](../architecture/mem4j-runtime.md#훅-연동과-로컬-설정)를 참고한다.
 - 타임아웃과 장애 허용
   - `mem4j hook`은 내부 실행 타임아웃을 10초로 설정해, 외부 API가 지연되더라도 세션 입력 대기가 길어지지 않게 제한한다.
   - 설정·자격 증명·네트워크 오류가 발생해도 종료 코드 0과 빈 응답을 반환한다.
@@ -87,7 +90,7 @@
     - 숨김 서브커맨드 `mem4j hook claude-rewrite-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
     - Windows에서는 `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`으로, 그 외 OS에서는 `Setsid`로 실행한다.
       - `DETACHED_PROCESS`는 콘솔이 없어 자식 콘솔 프로세스마다 콘솔 창이 화면에 열리므로 사용하지 않는다.
-    - 표준 입출력은 연결하지 않으며 로그는 `hook.log`에 기록한다.
+    - 표준 입출력은 연결하지 않으며 로그는 세션별 로그 파일에 기록한다.
     - 메인 모델 ID는 트랜스크립트의 마지막 비-사이드체인 `assistant` 항목에서 우선 읽고, 없으면 상태 파일의 `model`로 폴백한다.
     - 모든 `claude -p` 분기 호출에는 버전이 붙은 ID 대신 계열 별칭(`fable`, `opus`, `sonnet`, `haiku`)을 넘긴다.
       - 계열을 알 수 없으면 분기 워커를 시작하지 않는다.
@@ -100,9 +103,9 @@
     - 턴 번호가 일치하면 상태 잠금 하에 중복 주입 필터를 적용한 뒤 파일을 삭제하고 `PostToolUse` `additionalContext`로 주입한다.
     - 잠금 획득에 실패하면 잠금 없이 읽은 상태로 필터링해 출력한다.
   - `claude-user-prompt`는 새 턴을 시작할 때 이전 턴에서 남은 `mem4j-async-recall.json`을 삭제한다.
-  - 추후 실사용 분석을 위해 `hook.log`에 판정과 워커 실행 내역을 기록한다.
-    - `claude-user-prompt`: `judgeCandidates`, `judgeKept`, `judgeDropped`, `rewrite`, `workerStarted`, `judgeMs`, `judgeTokens`, `judgeCostUsd`
-    - `claude-rewrite-worker`: `rewrittenQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `rewriteMs`, `rewriteTokens`, `recallMs`, `judgeMs`, `judgeTokens`, `judgeCostUsd`
+  - 추후 실사용 분석을 위해 세션별 로그에 턴 번호, 호출별 모델 별칭, 판정과 워커 실행 내역을 기록한다.
+    - `claude-user-prompt`: `turn`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `rewrite`, `workerStarted`, `judgeMs`, `judgeModel`, `judgeTokens`, `judgeCostUsd`
+    - `claude-rewrite-worker`: `turn`, `rewrittenQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `rewriteMs`, `rewriteModel`, `rewriteTokens`, `recallMs`, `judgeMs`, `judgeModel`, `judgeTokens`, `judgeCostUsd`
 - `config.json` 비활성화 스위치
   - `memory`(기본값 참): 거짓이면 Claude Code와 `agy`의 모든 훅과 숨김 워커가 빈 응답과 `memory_disabled` 로그만 남기고 즉시 종료한다.
   - `forkWorkers`(기본값 거짓): 참일 때에만 재작성 워커와 갈무리 워커(모든 트리거 및 `Stop` 선별 모델)를 실행한다.
@@ -132,9 +135,9 @@
   - `claude-session-end`는 상태 파일의 `sessionEnded`를 참으로 설정하고, `claude-session-start`는 거짓으로 초기화한다.
     - `sessionEnded`가 참인 상태로 완료된 워커는 알림 파일과 보류 파일 기록을 건너뛰고 턴 기록만 남긴다.
   - `claude-user-prompt`는 알림 파일과 같은 방식으로 보류 파일을 소비해 알림 블록에 함께 넣으며, 짧은 프롬프트에서도 전달한다.
-  - `hook.log`에 갈무리 실행 내역을 기록한다.
-    - `claude-stop`, `claude-pre-compact`, `claude-session-end`: `workerStarted`
-    - `claude-gather-worker`: `trigger`, `gate`, `gateMs`, `gateTokens`, `gateCostUsd`, `queued`, `turnRange`, `changeCount`, `proposalCount`, `gatherMs`, `gatherTokens`
+  - 세션별 로그에 갈무리 실행 내역을 기록한다.
+    - `claude-stop`, `claude-pre-compact`, `claude-session-end`: `turn`, `workerStarted`
+    - `claude-gather-worker`: `turn`, `trigger`, `gate`, `gateMs`, `gateModel`, `gateTokens`, `gateCostUsd`, `queued`, `turnRange`, `changeCount`, `proposalCount`, `gatherMs`, `gatherModel`, `gatherTokens`
 
 ## 워커 세션 분기
 

@@ -47,6 +47,7 @@ func addTokenUsage(dst **hookTokenUsage, u claudecli.TokenUsage) {
 type hookLogEntry struct {
 	Timestamp       string          `json:"ts"`
 	Event           string          `json:"event"`
+	Turn            int             `json:"turn,omitempty"`
 	Status          string          `json:"status"`
 	Reason          string          `json:"reason,omitempty"`
 	ActiveScopes    []string        `json:"activeScopes,omitempty"`
@@ -60,6 +61,7 @@ type hookLogEntry struct {
 	Trigger         string          `json:"trigger,omitempty"`
 	Gate            *bool           `json:"gate,omitempty"`
 	GateMs          int64           `json:"gateMs,omitempty"`
+	GateModel       string          `json:"gateModel,omitempty"`
 	GateTokens      *hookTokenUsage `json:"gateTokens,omitempty"`
 	GateCostUSD     float64         `json:"gateCostUsd,omitempty"`
 	Queued          bool            `json:"queued,omitempty"`
@@ -67,46 +69,62 @@ type hookLogEntry struct {
 	ChangeCount     int             `json:"changeCount,omitempty"`
 	ProposalCount   int             `json:"proposalCount,omitempty"`
 	GatherMs        int64           `json:"gatherMs,omitempty"`
+	GatherModel     string          `json:"gatherModel,omitempty"`
 	GatherTokens    *hookTokenUsage `json:"gatherTokens,omitempty"`
 	RewrittenQuery  string          `json:"rewrittenQuery,omitempty"`
 	ResultWritten   bool            `json:"resultWritten,omitempty"`
 	TopScore        float64         `json:"topScore,omitempty"`
 	JudgeMs         int64           `json:"judgeMs,omitempty"`
+	JudgeModel      string          `json:"judgeModel,omitempty"`
 	JudgeTokens     *hookTokenUsage `json:"judgeTokens,omitempty"`
 	JudgeCostUSD    float64         `json:"judgeCostUsd,omitempty"`
 	RewriteMs       int64           `json:"rewriteMs,omitempty"`
+	RewriteModel    string          `json:"rewriteModel,omitempty"`
 	RewriteTokens   *hookTokenUsage `json:"rewriteTokens,omitempty"`
 	RecallMs        int64           `json:"recallMs,omitempty"`
 	DurationMs      int64           `json:"durationMs"`
 	Error           string          `json:"error,omitempty"`
 }
 
-func appendHookLog(logPath string, entry hookLogEntry) {
-	appendHookLogWithLimit(logPath, entry, maxHookLogBytes)
+func resolveHookLogPath(sharedLogPath, sessionID string) (string, bool, error) {
+	if sharedLogPath == "" {
+		var err error
+		sharedLogPath, err = defaultHookLogPath()
+		if err != nil {
+			return "", false, err
+		}
+	}
+	if sessionID == "" {
+		return sharedLogPath, true, nil
+	}
+	return filepath.Join(filepath.Dir(sharedLogPath), "logs", sanitizeStateID(sessionID)+".jsonl"), false, nil
 }
 
-func appendHookLogWithLimit(logPath string, entry hookLogEntry, maxBytes int64) {
-	if logPath == "" {
-		var err error
-		logPath, err = defaultHookLogPath()
-		if err != nil {
-			return
-		}
+func appendHookLog(logPath, sessionID string, entry hookLogEntry) {
+	appendHookLogWithLimit(logPath, sessionID, entry, maxHookLogBytes)
+}
+
+func appendHookLogWithLimit(logPath, sessionID string, entry hookLogEntry, maxBytes int64) {
+	targetPath, rotate, err := resolveHookLogPath(logPath, sessionID)
+	if err != nil {
+		return
 	}
 	if entry.Timestamp == "" {
 		entry.Timestamp = time.Now().UTC().Format(time.RFC3339)
 	}
-	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0o700); err != nil {
 		return
 	}
-	rotateHookLogIfNeeded(logPath, maxBytes)
+	if rotate {
+		rotateHookLogIfNeeded(targetPath, maxBytes)
+	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(entry); err != nil {
 		return
 	}
-	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(targetPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
 	}
