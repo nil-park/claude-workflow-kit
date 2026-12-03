@@ -3,8 +3,6 @@ package main
 import (
 	"fmt"
 	"strings"
-
-	"github.com/nil-park/claude-workflow-kit/mem4j/internal/claudecli"
 )
 
 func modelFamilyAlias(modelID string) string {
@@ -29,21 +27,6 @@ func isHighTierAlias(alias string) bool {
 
 func resolveMainModelAlias(transcriptPath, stateModel string) string {
 	return modelFamilyAlias(resolveMainModel(transcriptPath, stateModel))
-}
-
-func toClaudeInjected(items []injectedItem) []claudecli.InjectedMemory {
-	if len(items) == 0 {
-		return nil
-	}
-	out := make([]claudecli.InjectedMemory, 0, len(items))
-	for _, item := range items {
-		out = append(out, claudecli.InjectedMemory{
-			Kind:  item.Kind,
-			Title: item.Title,
-			Body:  item.Body,
-		})
-	}
-	return out
 }
 
 func updateTurnRange(existing string, first, last int) string {

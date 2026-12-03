@@ -47,7 +47,7 @@
 - 재작성 워커는 `haiku` 모델로 고정해 분기한다.
 - 갈무리 워커는 메인 세션과 같은 모델로 분기하며, 메인 세션이 고티어 모델일 때에만 실행한다.
   - 고티어 모델: Claude Code에서 Opus 이상, `agy`에서 Gemini 4 Neon 이상
-- 갈무리 워커는 조건을 만족하는 `Stop` 시점과 `PreCompact`·`SessionEnd` 시점에 비동기로 실행한다.
+- 갈무리 워커는 `PreCompact`와 `SessionEnd` 시점에 비동기로 실행한다.
 
 ## 턴 기록
 

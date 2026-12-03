@@ -105,27 +105,24 @@
     - `claude-rewrite-worker`: `turn`, `rewrittenQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `rewriteMs`, `rewriteModel`, `rewriteTokens`, `recallMs`, `judgeMs`, `judgeModel`, `judgeTokens`, `judgeCostUsd`
 - `config.json` 비활성화 스위치
   - `memory`(기본값 참): 거짓이면 Claude Code와 `agy`의 모든 훅과 숨김 워커가 빈 응답과 `memory_disabled` 로그만 남기고 즉시 종료한다.
-  - `forkWorkers`(기본값 거짓): 참일 때에만 재작성 워커와 갈무리 워커(모든 트리거 및 `Stop` 선별 모델)를 실행한다.
+  - `forkWorkers`(기본값 거짓): 참일 때에만 재작성 워커와 갈무리 워커를 실행한다.
   - `forkWorkers`가 거짓이어도 회상·주입·판정 필터링·`rewrite` 로그, `claude-stop` 턴 기록, `claude-session-end` 종료 표시는 유지한다.
-- Claude Code 갈무리 워커와 갈무리 선별 모델
-  - `claude-stop`만 턴 기록을 저장하고, `claude-pre-compact`와 `claude-session-end`는 턴을 기록하지 않고 워커만 시작한다.
+- Claude Code 갈무리 워커
+  - `claude-stop`은 턴 기록만 저장하고, `claude-pre-compact`와 `claude-session-end`는 턴을 기록하지 않고 갈무리 워커를 시작한다.
   - 메인 모델 계열이 `opus` 또는 `fable`일 때에만 작업 파일(`mem4j-gather-job-<트리거>-*.json`)을 생성한다.
     - 메인 모델 ID는 트랜스크립트의 마지막 비-사이드체인 `assistant` 항목에서 우선 읽고, 없으면 상태 파일의 `model`로 폴백한다.
     - 갈무리 워커의 `claude -p` 분기 호출에는 버전이 붙은 ID 대신 계열 별칭(`opus` 또는 `fable`)을 넘긴다.
     - 숨김 서브커맨드 `mem4j hook claude-gather-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
     - `SessionEnd` 훅은 실행 예산이 1.5초이므로 작업 파일 생성과 프로세스 시작만 수행하고 반환한다.
-  - `Stop` 트리거의 갈무리 선별 모델은 분리된 워커 안에서 `claude -p --model haiku`(20초 타임아웃)로 실행한다.
-    - 판정 모델과 같은 격리 옵션을 적용하고 JSON 스키마 `{"gather": boolean}`으로 결과를 받는다.
-    - 입력은 해당 턴의 사용자 프롬프트, `last_assistant_message`, 해당 턴에 주입된 기억의 유형·제목·본문이다.
-    - `Stop` 시점에 본문을 넘기려고 프롬프트 훅과 `PostToolUse` 전달 경로가 `Turn.InjectedItems`에 주입 항목을 누적하며, 새 턴 시작 시 초기화한다.
-    - 선별 모델이 실패하거나 `gather`가 거짓이면 갈무리를 실행하지 않고 종료한다.
-  - 실행 잠금(`mem4j-gather.lock`)으로 세션당 갈무리 워커를 하나만 유지하며, `PreCompact`는 잠금을 건너뛰고 병렬로 실행한다.
-    - 잠금 만료 기준은 워커 타임아웃에 2분을 더한 17분이며, 다중 패스 실행 중 만료로 오인되지 않도록 패스 시작마다 잠금 파일 수정 시각을 갱신한다.
-    - 잠금 획득에 실패한 `Stop`이나 `SessionEnd`는 `mem4j-gather.rerun` 표시를 남기고 종료한다.
+  - `SessionEnd` 갈무리 워커는 운영체제 잠금(`mem4j-gather.lock`)으로 세션당 하나만 실행한다.
+    - Windows에서는 `LockFileEx`, 그 외 OS에서는 `flock`을 사용한다.
+    - `PreCompact`는 잠금을 건너뛰고 병렬로 실행한다.
+    - 워커는 실행 동안 잠금 파일 핸들을 열어 두고, 종료하면 운영체제가 잠금을 해제한다.
+    - 잠금 획득에 실패한 `SessionEnd` 워커는 `mem4j-gather.rerun` 표시를 남기고 종료한다.
     - 워커는 패스를 마칠 때마다 재실행 예약 표시를 소비하고, 잠금 해제 직후에도 표시를 한 번 더 확인해 경합을 피한다.
   - 상태 파일의 `lastGatheredTurn`보다 큰 턴만 턴 기록 파일에서 읽어 처리하며, 같은 턴 번호는 마지막 줄을 사용한다.
     - 성공 뒤에는 처리한 가장 높은 턴 번호로 `lastGatheredTurn`을 올리되, 병렬 `PreCompact` 실행을 고려해 값을 낮추지는 않는다.
-  - 분기 실행은 15분 타임아웃과 `--tools "Bash"`, `--allowedTools "Bash(mem4j *)"` 옵션을 적용한다.
+  - 분기 실행에는 별도 타임아웃을 두지 않으며 `--tools "Bash"`, `--allowedTools "Bash(mem4j *)"` 옵션을 적용한다.
     - 권한과 출력은 `--permission-mode dontAsk`와 `--output-format json`으로 지정하며 `--json-schema`는 사용하지 않는다.
     - 보고는 최종 응답 텍스트의 JSON 객체로 받으며, `changes`, `instructionProposals`, `usage` 세 필드로 구성한다.
     - `instructionProposals`는 `scopes`·`title`·`body`·`reason`을, `usage`는 `turn`·`usedKeys`를 포함한다.
@@ -135,8 +132,9 @@
     - `sessionEnded`가 참인 상태로 완료된 워커는 알림 파일과 보류 파일 기록을 건너뛰고 턴 기록만 남긴다.
   - `claude-user-prompt`는 알림 파일과 같은 방식으로 보류 파일을 소비해 알림 블록에 함께 넣으며, 짧은 프롬프트에서도 전달한다.
   - 세션별 로그에 갈무리 실행 내역을 기록한다.
-    - `claude-stop`, `claude-pre-compact`, `claude-session-end`: `turn`, `workerStarted`
-    - `claude-gather-worker`: `turn`, `trigger`, `gate`, `gateMs`, `gateModel`, `gateTokens`, `gateCostUsd`, `queued`, `turnRange`, `changeCount`, `proposalCount`, `gatherMs`, `gatherModel`, `gatherTokens`
+    - `claude-stop`: `turn`
+    - `claude-pre-compact`, `claude-session-end`: `turn`, `workerStarted`
+    - `claude-gather-worker`: `turn`, `trigger`, `queued`, `turnRange`, `changeCount`, `proposalCount`, `gatherMs`, `gatherModel`, `gatherTokens`
 
 ## 워커 세션 분기
 
@@ -158,7 +156,7 @@
   - 최상위 `usage` 객체의 네 토큰 필드만 이번 실행의 전체 API 호출 합계다.
     - 필드는 `input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `output_tokens`다.
   - `usage.iterations`는 마지막 API 호출만 포함하므로 사용하지 않는다.
-  - 비분기 호출(판정 모델, 갈무리 선별 모델)의 `total_cost_usd`는 해당 호출의 단독 비용이다.
+  - 비분기 호출(판정 모델)의 `total_cost_usd`는 해당 호출의 단독 비용이다.
   - 분기 호출 로그에는 누적 비용을 빼고 최상위 `usage` 토큰만 기록하며, 비분기 호출에는 토큰과 `total_cost_usd`를 함께 기록한다.
 
 ## 훅 스모크 테스트

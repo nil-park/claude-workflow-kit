@@ -102,12 +102,10 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 	}
 
 	injectedKeys := typedKeysForItems(newR, outcome.keptStatements, outcome.keptEvents)
-	injectedItems := injectedItemsForItems(newR, outcome.keptStatements, outcome.keptEvents)
 	if len(injectedKeys) > 0 {
 		if err := updateSessionState(statePath, func(cur *sessionState) {
 			cur.InjectedKeys = appendUniqueStrings(cur.InjectedKeys, injectedKeys)
 			cur.Turn.InjectedKeys = appendUniqueStrings(cur.Turn.InjectedKeys, injectedKeys)
-			cur.Turn.InjectedItems = append(cur.Turn.InjectedItems, injectedItems...)
 		}); err != nil {
 			appendEntryError(entry, err)
 			fmt.Fprintln(stderr, "mem4j hook:", err)

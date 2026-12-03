@@ -17,7 +17,6 @@ import (
 const (
 	gatherLockFileName  = "mem4j-gather.lock"
 	gatherRerunFileName = "mem4j-gather.rerun"
-	gatherLockStaleAge  = claudecli.GatherTimeout + 2*time.Minute
 )
 
 type gatherTurnRecord struct {
@@ -42,7 +41,7 @@ func gatherRerunPathForState(statePath string) string {
 	return filepath.Join(filepath.Dir(statePath), gatherRerunFileName)
 }
 
-func tryAcquireGatherLock(statePath string, staleAge time.Duration) (func(), bool, error) {
+func tryAcquireGatherLock(statePath string) (func(), bool, error) {
 	lockPath := gatherLockPathForState(statePath)
 	if lockPath == "" {
 		return func() {}, true, nil
@@ -50,31 +49,23 @@ func tryAcquireGatherLock(statePath string, staleAge time.Duration) (func(), boo
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
 		return nil, false, fmt.Errorf("create gather lock dir: %w", err)
 	}
-	for attempt := 0; attempt < 2; attempt++ {
-		f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err == nil {
-			_, _ = fmt.Fprintf(f, "%d\n", os.Getpid())
-			_ = f.Close()
-			return func() { _ = os.Remove(lockPath) }, true, nil
-		}
-		if !errors.Is(err, os.ErrExist) && !errors.Is(err, os.ErrPermission) {
-			return nil, false, fmt.Errorf("create gather lock %s: %w", lockPath, err)
-		}
-		if attempt == 0 && removeStaleLock(lockPath, staleAge) {
-			continue
-		}
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, false, fmt.Errorf("open gather lock %s: %w", lockPath, err)
+	}
+	acquired, err := tryLockGatherFile(f)
+	if err != nil {
+		_ = f.Close()
+		return nil, false, fmt.Errorf("lock gather file %s: %w", lockPath, err)
+	}
+	if !acquired {
+		_ = f.Close()
 		return nil, false, nil
 	}
-	return nil, false, nil
-}
-
-func touchGatherLock(statePath string) {
-	lockPath := gatherLockPathForState(statePath)
-	if lockPath == "" {
-		return
-	}
-	now := time.Now()
-	_ = os.Chtimes(lockPath, now, now)
+	return func() {
+		unlockGatherFile(f)
+		_ = f.Close()
+	}, true, nil
 }
 
 func setGatherRerunMark(statePath string) error {

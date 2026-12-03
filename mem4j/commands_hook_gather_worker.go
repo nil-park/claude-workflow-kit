@@ -11,7 +11,6 @@ import (
 	"github.com/nil-park/claude-workflow-kit/mem4j/internal/claudecli"
 )
 
-type gatherGateFunc func(ctx context.Context, prompt, lastAssistantMsg string, injected []claudecli.InjectedMemory) (bool, claudecli.CallMetrics, error)
 type gatherRunFunc func(ctx context.Context, sessionID, model string, turns []claudecli.GatherTurnInput) (claudecli.GatherReport, claudecli.CallMetrics, error)
 
 func parseGatherWorkerHook(args []string) (parsedCommand, error) {
@@ -45,39 +44,19 @@ func runGatherWorkerHook(jobPath string, stderr io.Writer) {
 	logPath, sessionID = job.LogPath, job.SessionID
 	entry.Trigger = job.Trigger
 
-	runGatherWorker(context.Background(), job, claudecli.RunGatherGate, claudecli.RunGather, gatherLockStaleAge, &entry, stderr)
+	runGatherWorker(context.Background(), job, claudecli.RunGather, &entry, stderr)
 }
 
 func runGatherWorker(
 	ctx context.Context,
 	job gatherJob,
-	gateFn gatherGateFunc,
 	gatherFn gatherRunFunc,
-	staleAge time.Duration,
 	entry *hookLogEntry,
 	stderr io.Writer,
 ) {
 	entry.Turn = job.TurnIndex
 	if !checkWorkerSwitches(job.ConfigPath, entry) {
 		return
-	}
-	if job.Trigger == "stop" {
-		gateStart := time.Now()
-		approved, gateMetrics, err := gateFn(ctx, job.Prompt, job.LastAssistantMessage, toClaudeInjected(job.InjectedItems))
-		entry.GateMs = time.Since(gateStart).Milliseconds()
-		entry.GateModel = claudecli.GatherGateModel
-		entry.GateTokens = tokenUsageFromCLI(gateMetrics.Tokens)
-		entry.GateCostUSD = gateMetrics.CostUSD
-		if err != nil {
-			logWorkerError(entry, stderr, err)
-			return
-		}
-		entry.Gate = boolPtr(approved)
-		if !approved {
-			entry.Status = "skipped"
-			entry.Reason = "gate_rejected"
-			return
-		}
 	}
 
 	if job.Trigger == "pre-compact" {
@@ -87,7 +66,7 @@ func runGatherWorker(
 		return
 	}
 
-	unlock, acquired, err := tryAcquireGatherLock(job.StatePath, staleAge)
+	unlock, acquired, err := tryAcquireGatherLock(job.StatePath)
 	if err != nil {
 		logWorkerError(entry, stderr, err)
 		return
@@ -105,7 +84,6 @@ func runGatherWorker(
 
 	for {
 		for {
-			touchGatherLock(job.StatePath)
 			if _, err := executeGatherPass(ctx, job, gatherFn, entry); err != nil {
 				unlock()
 				logWorkerError(entry, stderr, err)
@@ -119,7 +97,7 @@ func runGatherWorker(
 		if !hasGatherRerunMark(job.StatePath) {
 			return
 		}
-		unlock, acquired, err = tryAcquireGatherLock(job.StatePath, staleAge)
+		unlock, acquired, err = tryAcquireGatherLock(job.StatePath)
 		if err != nil {
 			logWorkerError(entry, stderr, err)
 			return

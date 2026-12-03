@@ -25,7 +25,7 @@ func TestGatherWorkerQueuesWhenLockedAndConsumesRerunMark(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	unlock, acquired, err := tryAcquireGatherLock(statePath, time.Hour)
+	unlock, acquired, err := tryAcquireGatherLock(statePath)
 	if err != nil || !acquired {
 		t.Fatalf("acquire lock: %v", err)
 	}
@@ -33,23 +33,17 @@ func TestGatherWorkerQueuesWhenLockedAndConsumesRerunMark(t *testing.T) {
 	_ = os.WriteFile(cfgPath, []byte(`{"forkWorkers":true}`), 0o600)
 	var entry hookLogEntry
 	var stderr bytes.Buffer
-	job := gatherJob{Trigger: "stop", SessionID: "sess-q", StatePath: statePath, TurnIndex: 3, ModelAlias: "opus", ConfigPath: cfgPath, TurnsDir: turnsDir}
-	approveGate := func(context.Context, string, string, []claudecli.InjectedMemory) (bool, claudecli.CallMetrics, error) {
-		return true, claudecli.CallMetrics{
-			Tokens:  claudecli.TokenUsage{InputTokens: 20, CacheReadInputTokens: 100, OutputTokens: 4},
-			CostUSD: 0.0008,
-		}, nil
-	}
+	job := gatherJob{Trigger: "session-end", SessionID: "sess-q", StatePath: statePath, TurnIndex: 3, ModelAlias: "opus", ConfigPath: cfgPath, TurnsDir: turnsDir}
 	noopGather := func(context.Context, string, string, []claudecli.GatherTurnInput) (claudecli.GatherReport, claudecli.CallMetrics, error) {
 		t.Fatal("gather should not run while locked")
 		return claudecli.GatherReport{}, claudecli.CallMetrics{}, nil
 	}
-	runGatherWorker(context.Background(), job, approveGate, noopGather, time.Hour, &entry, &stderr)
+	runGatherWorker(context.Background(), job, noopGather, &entry, &stderr)
 	if !entry.Queued || !hasGatherRerunMark(statePath) {
 		t.Fatalf("expected queued=true and rerun mark set, got entry=%+v", entry)
 	}
-	if entry.Turn != 3 || entry.GateModel != claudecli.GatherGateModel || entry.GateTokens == nil || entry.GateTokens.Input != 20 || entry.GateCostUSD != 0.0008 {
-		t.Fatalf("expected turn=3 and gate model/token/cost logged, got %+v", entry)
+	if entry.Turn != 3 {
+		t.Fatalf("expected turn=3 logged, got %+v", entry)
 	}
 	unlock()
 
@@ -70,13 +64,13 @@ func TestGatherWorkerQueuesWhenLockedAndConsumesRerunMark(t *testing.T) {
 		}, nil
 	}
 	var entry2 hookLogEntry
-	runGatherWorker(context.Background(), job, approveGate, rerunGather, time.Hour, &entry2, &stderr)
+	runGatherWorker(context.Background(), job, rerunGather, &entry2, &stderr)
 	if calls != 2 || entry2.TurnRange != "1..2" || entry2.ChangeCount != 2 {
 		t.Fatalf("expected 2 passes covering 1..2, got calls=%d entry=%+v", calls, entry2)
 	}
 	wantTokens := hookTokenUsage{Input: 25, CacheCreation: 75, CacheRead: 1000, Output: 75}
-	if entry2.Turn != 3 || entry2.GateModel != claudecli.GatherGateModel || entry2.GatherModel != "opus" || entry2.GatherTokens == nil || *entry2.GatherTokens != wantTokens {
-		t.Fatalf("expected turn=3, models, and summed GatherTokens %+v, got %+v", wantTokens, entry2)
+	if entry2.Turn != 3 || entry2.GatherModel != "opus" || entry2.GatherTokens == nil || *entry2.GatherTokens != wantTokens {
+		t.Fatalf("expected turn=3, model, and summed GatherTokens %+v, got %+v", wantTokens, entry2)
 	}
 }
 
@@ -112,7 +106,7 @@ func TestGatherWorkerSkipsNotifAndPendingWhenSessionEnded(t *testing.T) {
 	var entry hookLogEntry
 	var stderr bytes.Buffer
 	job := gatherJob{Trigger: "session-end", SessionID: "sess-end", StatePath: statePath, ModelAlias: "fable", ConfigPath: cfgPath, TurnsDir: turnsDir}
-	runGatherWorker(context.Background(), job, nil, fakeGather, time.Hour, &entry, &stderr)
+	runGatherWorker(context.Background(), job, fakeGather, &entry, &stderr)
 
 	if _, err := os.Stat(notificationPathForState(statePath)); !os.IsNotExist(err) {
 		t.Fatalf("expected no notification file when session ended, err=%v", err)
@@ -141,16 +135,16 @@ func TestGatherWorkerSkipsNotifAndPendingWhenSessionEnded(t *testing.T) {
 	}
 }
 
-func TestPendingInstructionsDeliveredOnShortPromptAndTurnItemsReset(t *testing.T) {
+func TestPendingInstructionsDeliveredOnShortPromptAndTurnReset(t *testing.T) {
 	dir := t.TempDir()
 	scratchDir := filepath.Join(dir, "scratch")
 	logPath := filepath.Join(dir, "hook.log")
 	statePath, _ := resolveSessionStatePath(false, scratchDir, "sess-p", "")
 	if err := saveSessionState(statePath, sessionState{
 		Turn: turnState{
-			Index:         2,
-			Prompt:        "old",
-			InjectedItems: []injectedItem{{Kind: "statement", Title: "old title", Body: "old body"}},
+			Index:        2,
+			Prompt:       "old",
+			InjectedKeys: []string{"statement:old"},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -187,7 +181,7 @@ func TestPendingInstructionsDeliveredOnShortPromptAndTurnItemsReset(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Turn.Index != 3 || len(st.Turn.InjectedItems) != 0 {
-		t.Fatalf("expected turn 3 with reset InjectedItems, got %+v", st.Turn)
+	if st.Turn.Index != 3 || len(st.Turn.InjectedKeys) != 0 {
+		t.Fatalf("expected turn 3 with reset InjectedKeys, got %+v", st.Turn)
 	}
 }

@@ -59,11 +59,6 @@ type hookLogEntry struct {
 	Rewrite         *bool           `json:"rewrite,omitempty"`
 	WorkerStarted   bool            `json:"workerStarted,omitempty"`
 	Trigger         string          `json:"trigger,omitempty"`
-	Gate            *bool           `json:"gate,omitempty"`
-	GateMs          int64           `json:"gateMs,omitempty"`
-	GateModel       string          `json:"gateModel,omitempty"`
-	GateTokens      *hookTokenUsage `json:"gateTokens,omitempty"`
-	GateCostUSD     float64         `json:"gateCostUsd,omitempty"`
 	Queued          bool            `json:"queued,omitempty"`
 	TurnRange       string          `json:"turnRange,omitempty"`
 	ChangeCount     int             `json:"changeCount,omitempty"`
