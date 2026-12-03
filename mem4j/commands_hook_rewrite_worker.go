@@ -20,7 +20,6 @@ type rewriteJob struct {
 	TranscriptPath string   `json:"transcriptPath,omitempty"`
 	Prompt         string   `json:"prompt"`
 	TurnIndex      int      `json:"turnIndex"`
-	MainModel      string   `json:"mainModel"`
 	ActiveScopes   []string `json:"activeScopes,omitempty"`
 	LogPath        string   `json:"logPath,omitempty"`
 	StateDir       string   `json:"stateDir,omitempty"`
@@ -105,9 +104,9 @@ func runRewriteWorkerHook(jobPath string, stderr io.Writer) {
 	}
 
 	rewriteStart := time.Now()
-	query, rewriteMetrics, err := claudecli.RunRewrite(context.Background(), job.SessionID, job.MainModel, job.Prompt)
+	query, rewriteMetrics, err := claudecli.RunRewrite(context.Background(), job.SessionID, job.Prompt)
 	entry.RewriteMs = time.Since(rewriteStart).Milliseconds()
-	entry.RewriteModel = job.MainModel
+	entry.RewriteModel = claudecli.RewriteModel
 	entry.RewriteTokens = tokenUsageFromCLI(rewriteMetrics.Tokens)
 	if err != nil {
 		logWorkerError(&entry, stderr, err)

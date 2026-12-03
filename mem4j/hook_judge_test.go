@@ -101,7 +101,6 @@ func TestRewriteJobRoundTripAndHiddenHelp(t *testing.T) {
 		TranscriptPath: filepath.Join(dir, "transcript.jsonl"),
 		Prompt:         "이거 고쳐줘",
 		TurnIndex:      4,
-		MainModel:      "claude-opus-5-5",
 		ActiveScopes:   []string{"박광석", "코드 작성"},
 		LogPath:        filepath.Join(dir, "hook.log"),
 		Threshold:      0.75,
@@ -115,7 +114,7 @@ func TestRewriteJobRoundTripAndHiddenHelp(t *testing.T) {
 		t.Fatalf("loadRewriteJob failed: %v", err)
 	}
 	if got.SessionID != want.SessionID || got.TurnIndex != want.TurnIndex ||
-		got.MainModel != want.MainModel || got.Prompt != want.Prompt ||
+		got.Prompt != want.Prompt ||
 		!slices.Equal(got.ActiveScopes, want.ActiveScopes) ||
 		got.Threshold != want.Threshold || got.Limit != want.Limit {
 		t.Fatalf("round trip mismatch:\n got: %+v\nwant: %+v", got, want)
