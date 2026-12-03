@@ -2,15 +2,11 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/nil-park/claude-workflow-kit/mem4j/internal/claudecli"
 )
 
 func TestModelFamilyAliasAndHighTier(t *testing.T) {
@@ -41,19 +37,16 @@ func TestModelFamilyAliasAndHighTier(t *testing.T) {
 func TestGatherJobRoundTripAndHelpVisibility(t *testing.T) {
 	dir := t.TempDir()
 	statePath := filepath.Join(dir, "mem4j-state.json")
-	jobPath := gatherJobPathForState(statePath, "stop")
+	jobPath := gatherJobPathForState(statePath, "session-end")
 	want := gatherJob{
-		Trigger:              "stop",
-		SessionID:            "sess-g1",
-		StatePath:            statePath,
-		TranscriptPath:       filepath.Join(dir, "transcript.jsonl"),
-		TurnIndex:            7,
-		Prompt:               "테스트 추가하자",
-		LastAssistantMessage: "추가했습니다.",
-		InjectedItems:        []injectedItem{{Kind: "statement", Title: "t", Body: "b"}},
-		ModelAlias:           "opus",
-		LogPath:              filepath.Join(dir, "hook.log"),
-		TurnsDir:             filepath.Join(dir, "turns"),
+		Trigger:        "session-end",
+		SessionID:      "sess-g1",
+		StatePath:      statePath,
+		TranscriptPath: filepath.Join(dir, "transcript.jsonl"),
+		TurnIndex:      7,
+		ModelAlias:     "opus",
+		LogPath:        filepath.Join(dir, "hook.log"),
+		TurnsDir:       filepath.Join(dir, "turns"),
 	}
 	if err := saveGatherJob(jobPath, want); err != nil {
 		t.Fatalf("saveGatherJob: %v", err)
@@ -63,8 +56,7 @@ func TestGatherJobRoundTripAndHelpVisibility(t *testing.T) {
 		t.Fatalf("loadGatherJob: %v", err)
 	}
 	if got.Trigger != want.Trigger || got.SessionID != want.SessionID ||
-		got.ModelAlias != want.ModelAlias || got.TurnIndex != want.TurnIndex ||
-		len(got.InjectedItems) != 1 || got.InjectedItems[0].Body != "b" {
+		got.ModelAlias != want.ModelAlias || got.TurnIndex != want.TurnIndex {
 		t.Fatalf("round trip mismatch:\n got: %+v\nwant: %+v", got, want)
 	}
 
@@ -131,64 +123,22 @@ func TestAdvanceLastGatheredTurnNeverLowers(t *testing.T) {
 	}
 }
 
-func TestGatherRunLockStaleTakeoverAndHeldBehavior(t *testing.T) {
+func TestGatherRunLockHeldAndReleased(t *testing.T) {
 	dir := t.TempDir()
 	statePath := filepath.Join(dir, "mem4j-state.json")
 
-	unlock, acquired, err := tryAcquireGatherLock(statePath, time.Hour)
+	unlock, acquired, err := tryAcquireGatherLock(statePath)
 	if err != nil || !acquired {
 		t.Fatalf("first acquire: acquired=%v err=%v", acquired, err)
 	}
-	if _, secondAcquired, err := tryAcquireGatherLock(statePath, time.Hour); err != nil || secondAcquired {
+	if _, secondAcquired, err := tryAcquireGatherLock(statePath); err != nil || secondAcquired {
 		t.Fatalf("expected held lock to fail acquire: acquired=%v err=%v", secondAcquired, err)
 	}
 	unlock()
 
-	lockPath := gatherLockPathForState(statePath)
-	if err := os.WriteFile(lockPath, []byte("99999\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	old := time.Now().Add(-2 * time.Hour)
-	if err := os.Chtimes(lockPath, old, old); err != nil {
-		t.Fatal(err)
-	}
-	unlock2, takenOver, err := tryAcquireGatherLock(statePath, time.Hour)
-	if err != nil || !takenOver {
-		t.Fatalf("expected stale lock takeover: acquired=%v err=%v", takenOver, err)
+	unlock2, reacquired, err := tryAcquireGatherLock(statePath)
+	if err != nil || !reacquired {
+		t.Fatalf("expected acquire to succeed after unlock: acquired=%v err=%v", reacquired, err)
 	}
 	unlock2()
-}
-
-func TestGatherWorkerRefreshesLockMtimeBetweenPasses(t *testing.T) {
-	dir := t.TempDir()
-	statePath := filepath.Join(dir, "mem4j-state.json")
-	turnsDir := filepath.Join(dir, "turns")
-	turnsPath, _ := resolveTurnRecordPath("sess-touch", turnsDir)
-	_ = appendTurnRecord(turnsPath, turnRecord{Turn: 1, Prompt: "p1"})
-
-	lockPath := gatherLockPathForState(statePath)
-	passes := 0
-	gatherFn := func(context.Context, string, string, []claudecli.GatherTurnInput) (claudecli.GatherReport, claudecli.CallMetrics, error) {
-		passes++
-		if passes == 1 {
-			old := time.Now().Add(-2 * time.Hour)
-			if err := os.Chtimes(lockPath, old, old); err != nil {
-				t.Fatal(err)
-			}
-			_ = appendTurnRecord(turnsPath, turnRecord{Turn: 2, Prompt: "p2"})
-			_ = setGatherRerunMark(statePath)
-		} else if _, acquired, err := tryAcquireGatherLock(statePath, time.Hour); err != nil || acquired {
-			t.Fatalf("expected refreshed lock to remain held on pass 2, acquired=%v err=%v", acquired, err)
-		}
-		return claudecli.GatherReport{Changes: []string{}, InstructionProposals: []claudecli.InstructionProposal{}, Usage: []claudecli.TurnUsage{}}, claudecli.CallMetrics{}, nil
-	}
-	cfgPath := filepath.Join(dir, "config.json")
-	_ = os.WriteFile(cfgPath, []byte(`{"forkWorkers":true}`), 0o600)
-	var entry hookLogEntry
-	var stderr bytes.Buffer
-	job := gatherJob{Trigger: "session-end", SessionID: "sess-touch", StatePath: statePath, ModelAlias: "opus", ConfigPath: cfgPath, TurnsDir: turnsDir}
-	runGatherWorker(context.Background(), job, nil, gatherFn, time.Hour, &entry, &stderr)
-	if passes != 2 {
-		t.Fatalf("passes = %d, want 2", passes)
-	}
 }

@@ -12,9 +12,6 @@ var judgeRolePrompt string
 //go:embed prompts/rewrite.md
 var rewriteRolePrompt string
 
-//go:embed prompts/gather-gate.md
-var gatherGateRolePrompt string
-
 //go:embed prompts/gather.md
 var gatherRolePrompt string
 
@@ -63,29 +60,6 @@ func BuildJudgeInput(prompt string, activeScopes []string, candidates []JudgeCan
 
 func BuildRewriteInput(prompt string) string {
 	return strings.TrimSpace(rewriteRolePrompt) + "\n\n<current_user_prompt>\n" + prompt + "\n</current_user_prompt>\n"
-}
-
-func BuildGatherGateInput(prompt, lastAssistantMsg string, injected []InjectedMemory) string {
-	var b strings.Builder
-	b.WriteString(strings.TrimSpace(gatherGateRolePrompt))
-	b.WriteString("\n\n<user_prompt>\n")
-	b.WriteString(prompt)
-	b.WriteString("\n</user_prompt>\n\n<last_assistant_message>\n")
-	b.WriteString(lastAssistantMsg)
-	b.WriteString("\n</last_assistant_message>\n\n<injected_memory>\n")
-	if len(injected) == 0 {
-		b.WriteString("(none)\n")
-	} else {
-		for i, item := range injected {
-			fmt.Fprintf(&b, "[%d] (%s) %s\n", i+1, item.Kind, item.Title)
-			if body := strings.TrimSpace(item.Body); body != "" {
-				b.WriteString(body)
-				b.WriteByte('\n')
-			}
-		}
-	}
-	b.WriteString("</injected_memory>\n")
-	return b.String()
 }
 
 func BuildGatherInput(turns []GatherTurnInput) string {

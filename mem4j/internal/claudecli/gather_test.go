@@ -7,21 +7,7 @@ import (
 	"testing"
 )
 
-func TestGatherGateAndGatherArgs(t *testing.T) {
-	wantGate := []string{
-		"-p",
-		"--model", "haiku",
-		"--no-session-persistence",
-		"--strict-mcp-config",
-		"--settings", DisableAllHooksSettings,
-		"--tools", "",
-		"--output-format", "json",
-		"--json-schema", GatherGateSchema,
-	}
-	if got := GatherGateArgs(); !slices.Equal(got, wantGate) {
-		t.Fatalf("GatherGateArgs() =\n  %v\nwant:\n  %v", got, wantGate)
-	}
-
+func TestGatherArgs(t *testing.T) {
 	wantGather := []string{
 		"-p",
 		"--resume", "sess-9",
@@ -40,42 +26,6 @@ func TestGatherGateAndGatherArgs(t *testing.T) {
 	}
 	if slices.Contains(gotGather, "--json-schema") {
 		t.Fatalf("GatherArgs must not include --json-schema: %v", gotGather)
-	}
-}
-
-func TestParseGatherGateOutput(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		raw  string
-		want bool
-	}{
-		{"approve", `{"is_error":false,"structured_output":{"gather":true}}`, true},
-		{"reject", `{"is_error":false,"structured_output":{"gather":false}}`, false},
-		{"fallback result", `{"is_error":false,"result":"{\"gather\":true}"}`, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, _, err := ParseGatherGateOutput([]byte(tc.raw))
-			if err != nil || got != tc.want {
-				t.Fatalf("got (%v, %v), want (%v, nil)", got, err, tc.want)
-			}
-		})
-	}
-
-	for _, tc := range []struct {
-		name string
-		raw  string
-	}{
-		{"empty", ``},
-		{"malformed", `{bad`},
-		{"is_error", `{"is_error":true,"result":"quota exceeded","structured_output":{"gather":true}}`},
-		{"missing gather", `{"is_error":false,"structured_output":{}}`},
-		{"null gather", `{"is_error":false,"structured_output":{"gather":null}}`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got, _, err := ParseGatherGateOutput([]byte(tc.raw)); err == nil {
-				t.Fatalf("expected error for %s, got %v", tc.name, got)
-			}
-		})
 	}
 }
 
@@ -145,16 +95,7 @@ func TestParseGatherOutput(t *testing.T) {
 	}
 }
 
-func TestBuildGatherGateAndGatherInputs(t *testing.T) {
-	gateIn := BuildGatherGateInput("이거 고쳐줘", "CREATE_NO_WINDOW로 바꿨습니다.", []InjectedMemory{
-		{Kind: "statement", Title: "Windows 콘솔", Body: "DETACHED_PROCESS는 창을 띄운다"},
-	})
-	for _, want := range []string{"이거 고쳐줘", "CREATE_NO_WINDOW로 바꿨습니다.", "[1] (statement) Windows 콘솔", "DETACHED_PROCESS는 창을 띄운다"} {
-		if !strings.Contains(gateIn, want) {
-			t.Fatalf("BuildGatherGateInput missing %q:\n%s", want, gateIn)
-		}
-	}
-
+func TestBuildGatherInput(t *testing.T) {
 	gatherIn := BuildGatherInput([]GatherTurnInput{
 		{Turn: 3, Prompt: "PR 3 시작하자", InjectedKeys: []string{"reminder:r1", "statement:s2"}},
 	})

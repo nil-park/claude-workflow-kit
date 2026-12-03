@@ -18,19 +18,16 @@ type claudeLifecycleInput struct {
 }
 
 type gatherJob struct {
-	Trigger              string         `json:"trigger"`
-	SessionID            string         `json:"sessionId"`
-	StatePath            string         `json:"statePath"`
-	TranscriptPath       string         `json:"transcriptPath,omitempty"`
-	TurnIndex            int            `json:"turnIndex,omitempty"`
-	Prompt               string         `json:"prompt,omitempty"`
-	LastAssistantMessage string         `json:"lastAssistantMessage,omitempty"`
-	InjectedItems        []injectedItem `json:"injectedItems,omitempty"`
-	ModelAlias           string         `json:"modelAlias"`
-	ConfigPath           string         `json:"configPath,omitempty"`
-	LogPath              string         `json:"logPath,omitempty"`
-	StateDir             string         `json:"stateDir,omitempty"`
-	TurnsDir             string         `json:"turnsDir,omitempty"`
+	Trigger        string `json:"trigger"`
+	SessionID      string `json:"sessionId"`
+	StatePath      string `json:"statePath"`
+	TranscriptPath string `json:"transcriptPath,omitempty"`
+	TurnIndex      int    `json:"turnIndex,omitempty"`
+	ModelAlias     string `json:"modelAlias"`
+	ConfigPath     string `json:"configPath,omitempty"`
+	LogPath        string `json:"logPath,omitempty"`
+	StateDir       string `json:"stateDir,omitempty"`
+	TurnsDir       string `json:"turnsDir,omitempty"`
 }
 
 func gatherJobPathForState(statePath, trigger string) string {

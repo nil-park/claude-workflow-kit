@@ -100,9 +100,6 @@ func TestPostToolUseDeliversAsyncRecallAndFiltersInjected(t *testing.T) {
 			t.Fatalf("missing key %q in state (session=%v turn=%v)", wantKey, st.InjectedKeys, st.Turn.InjectedKeys)
 		}
 	}
-	if len(st.Turn.InjectedItems) != 2 || st.Turn.InjectedItems[0].Body != "잠금 본문" || st.Turn.InjectedItems[1].Body != "새 사실 본문" {
-		t.Fatalf("unexpected Turn.InjectedItems: %+v", st.Turn.InjectedItems)
-	}
 }
 
 func TestPostToolUseDeletesStaleAsyncRecallAndUserPromptCleansLeftover(t *testing.T) {

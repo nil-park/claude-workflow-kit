@@ -14,18 +14,11 @@ import (
 
 const stateRetention = 7 * 24 * time.Hour
 
-type injectedItem struct {
-	Kind  string `json:"kind"`
-	Title string `json:"title"`
-	Body  string `json:"body"`
-}
-
 type turnState struct {
-	Index         int            `json:"index,omitempty"`
-	Prompt        string         `json:"prompt,omitempty"`
-	InjectedKeys  []string       `json:"injectedKeys,omitempty"`
-	InjectedItems []injectedItem `json:"injectedItems,omitempty"`
-	Identifiers   []string       `json:"identifiers,omitempty"`
+	Index        int      `json:"index,omitempty"`
+	Prompt       string   `json:"prompt,omitempty"`
+	InjectedKeys []string `json:"injectedKeys,omitempty"`
+	Identifiers  []string `json:"identifiers,omitempty"`
 }
 
 type sessionState struct {

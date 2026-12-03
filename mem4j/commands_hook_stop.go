@@ -131,23 +131,6 @@ func runStopHook(configPath, logPath, stateDir, turnsDir string, stdin io.Reader
 		appendEntryError(&entry, err)
 		fmt.Fprintln(stderr, "mem4j hook:", err)
 	}
-
-	alias := resolveMainModelAlias(in.TranscriptPath, st.Model)
-	launchGatherWorker(cfg, gatherJob{
-		Trigger:              "stop",
-		SessionID:            in.SessionID,
-		StatePath:            statePath,
-		TranscriptPath:       in.TranscriptPath,
-		TurnIndex:            st.Turn.Index,
-		Prompt:               st.Turn.Prompt,
-		LastAssistantMessage: in.LastAssistantMessage,
-		InjectedItems:        st.Turn.InjectedItems,
-		ModelAlias:           alias,
-		ConfigPath:           configPath,
-		LogPath:              logPath,
-		StateDir:             stateDir,
-		TurnsDir:             turnsDir,
-	}, &entry, stderr)
 }
 
 func appendTurnRecord(path string, rec turnRecord) error {

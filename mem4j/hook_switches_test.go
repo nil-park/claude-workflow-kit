@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/nil-park/claude-workflow-kit/mem4j/internal/claudecli"
 )
@@ -121,7 +120,7 @@ func TestForkWorkersSwitchDecidesJobCreationAndPreservesTurnAndSessionEnd(t *tes
 		t.Fatalf("expected claude-session-end to still mark sessionEnded, st=%+v err=%v", st, err)
 	}
 
-	onJob := gatherJob{Trigger: "stop", SessionID: "s-off", StatePath: statePath, ModelAlias: "opus"}
+	onJob := gatherJob{Trigger: "session-end", SessionID: "s-off", StatePath: statePath, ModelAlias: "opus"}
 	if shouldStartGatherWorker(hookConfig{ForkWorkers: false}, onJob) {
 		t.Fatal("expected false when forkWorkers is false")
 	}
@@ -145,16 +144,12 @@ func TestWorkersExitImmediatelyWhenSwitchDisabled(t *testing.T) {
 			_ = os.WriteFile(cfgPath, []byte(tc.cfgRaw), 0o600)
 			var entry hookLogEntry
 			var stderr bytes.Buffer
-			failGate := func(context.Context, string, string, []claudecli.InjectedMemory) (bool, claudecli.CallMetrics, error) {
-				t.Fatal("gate must not run when switch is disabled")
-				return false, claudecli.CallMetrics{}, nil
-			}
 			failGather := func(context.Context, string, string, []claudecli.GatherTurnInput) (claudecli.GatherReport, claudecli.CallMetrics, error) {
 				t.Fatal("gather must not run when switch is disabled")
 				return claudecli.GatherReport{}, claudecli.CallMetrics{}, nil
 			}
-			job := gatherJob{Trigger: "stop", SessionID: "s1", StatePath: filepath.Join(dir, "state.json"), ModelAlias: "opus", ConfigPath: cfgPath}
-			runGatherWorker(context.Background(), job, failGate, failGather, time.Hour, &entry, &stderr)
+			job := gatherJob{Trigger: "session-end", SessionID: "s1", StatePath: filepath.Join(dir, "state.json"), ModelAlias: "opus", ConfigPath: cfgPath}
+			runGatherWorker(context.Background(), job, failGather, &entry, &stderr)
 			if entry.Status != "skipped" || entry.Reason != tc.wantReason {
 				t.Fatalf("gather worker entry = %+v, want skipped/%s", entry, tc.wantReason)
 			}

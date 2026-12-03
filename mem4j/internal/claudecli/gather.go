@@ -7,22 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 )
-
-const (
-	GatherGateTimeout = 20 * time.Second
-	GatherTimeout     = 15 * time.Minute
-	GatherGateModel   = "haiku"
-
-	GatherGateSchema = `{"type":"object","properties":{"gather":{"type":"boolean"}},"required":["gather"],"additionalProperties":false}`
-)
-
-type InjectedMemory struct {
-	Kind  string
-	Title string
-	Body  string
-}
 
 type GatherTurnInput struct {
 	Turn         int
@@ -48,19 +33,6 @@ type GatherReport struct {
 	Usage                []TurnUsage           `json:"usage"`
 }
 
-func GatherGateArgs() []string {
-	return []string{
-		"-p",
-		"--model", GatherGateModel,
-		"--no-session-persistence",
-		"--strict-mcp-config",
-		"--settings", DisableAllHooksSettings,
-		"--tools", "",
-		"--output-format", "json",
-		"--json-schema", GatherGateSchema,
-	}
-}
-
 func GatherArgs(sessionID, model string) []string {
 	return []string{
 		"-p",
@@ -74,23 +46,6 @@ func GatherArgs(sessionID, model string) []string {
 		"--permission-mode", "dontAsk",
 		"--output-format", "json",
 	}
-}
-
-func ParseGatherGateOutput(raw []byte) (bool, CallMetrics, error) {
-	payload, metrics, err := extractStructuredPayload(raw, "gather gate")
-	if err != nil {
-		return false, metrics, err
-	}
-	var parsed struct {
-		Gather *bool `json:"gather"`
-	}
-	if err := json.Unmarshal(payload, &parsed); err != nil {
-		return false, metrics, fmt.Errorf("parse claude gather gate payload: %w", err)
-	}
-	if parsed.Gather == nil {
-		return false, metrics, errors.New("claude gather gate output missing required fields")
-	}
-	return *parsed.Gather, metrics, nil
 }
 
 func extractLastJSONObject(text string) ([]byte, error) {
@@ -176,23 +131,11 @@ func ParseGatherOutput(raw []byte) (GatherReport, CallMetrics, error) {
 	}, metrics, nil
 }
 
-func RunGatherGate(ctx context.Context, prompt, lastAssistantMsg string, injected []InjectedMemory) (bool, CallMetrics, error) {
-	runCtx, cancel := context.WithTimeout(ctx, GatherGateTimeout)
-	defer cancel()
-	out, err := runClaude(runCtx, GatherGateArgs(), BuildGatherGateInput(prompt, lastAssistantMsg, injected))
-	if err != nil {
-		return false, CallMetrics{}, err
-	}
-	return ParseGatherGateOutput(out)
-}
-
 func RunGather(ctx context.Context, sessionID, model string, turns []GatherTurnInput) (GatherReport, CallMetrics, error) {
 	if strings.TrimSpace(sessionID) == "" || strings.TrimSpace(model) == "" {
 		return GatherReport{}, CallMetrics{}, errors.New("session ID and model are required for gathering worker")
 	}
-	runCtx, cancel := context.WithTimeout(ctx, GatherTimeout)
-	defer cancel()
-	out, err := runClaude(runCtx, GatherArgs(sessionID, model), BuildGatherInput(turns))
+	out, err := runClaude(ctx, GatherArgs(sessionID, model), BuildGatherInput(turns))
 	if err != nil {
 		return GatherReport{}, CallMetrics{}, err
 	}
