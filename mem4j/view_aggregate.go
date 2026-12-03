@@ -176,7 +176,7 @@ func computeSummary(items []viewItem) viewSummary {
 }
 
 func buildSnapshot(b *viewStateBuilder, sessionID, newerSessionID string) viewSnapshot {
-	linkedItems := linkInjectAttachments(b.items, b.attachments, b.nextSeq)
+	linkedItems := linkInjectAttachments(b.items, b.attachments, b.userPromptActiveTurns, b.nextSeq)
 	itemsByTurn := make(map[int][]viewItem)
 	maxTurn := len(b.prompts)
 	for _, it := range linkedItems {

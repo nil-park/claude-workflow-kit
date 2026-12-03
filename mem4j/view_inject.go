@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -11,11 +12,12 @@ import (
 )
 
 type viewInjectAttachment struct {
-	ID        string
-	Turn      int
-	HookEvent string
-	Timestamp string
-	BodyLen   int
+	ID                    string
+	Turn                  int
+	HookEvent             string
+	Timestamp             string
+	BodyLen               int
+	RequiresUserPromptLog bool
 }
 
 func (b *viewStateBuilder) injectBody(id string) (string, bool) {
@@ -56,13 +58,62 @@ func injectedKeysForHook(hookEvent string, e hookLogEntry) []string {
 	return keys
 }
 
-func formatKeyInjectMessage(hookEvent string, keys []string) string {
-	return fmt.Sprintf("%s injected [%s]", hookEvent, strings.Join(keys, ", "))
+func formatLabeledKeys(label string, keys []string) string {
+	if len(keys) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s [%s]", label, strings.Join(keys, ", "))
 }
 
-func (b *viewStateBuilder) ingestInjectAttachment(id, hookEvent, timestamp string, content []string) bool {
+func appendKeyLists(base string, lists ...string) string {
+	parts := []string{base}
+	for _, l := range lists {
+		if l != "" {
+			parts = append(parts, l)
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
+func formatKeyInjectMessage(hookEvent string, keys []string) string {
+	return formatLabeledKeys(hookEvent+" injected", keys)
+}
+
+func isMem4jClaudeHookCommand(command string) bool {
+	s := strings.TrimSpace(command)
+	if s == "" {
+		return false
+	}
+	var bin, rest string
+	if s[0] == '"' || s[0] == '\'' {
+		quote := s[0]
+		end := strings.IndexByte(s[1:], quote)
+		if end < 0 {
+			return false
+		}
+		bin = s[1 : 1+end]
+		rest = s[2+end:]
+	} else {
+		idx := strings.IndexAny(s, " \t")
+		if idx < 0 {
+			return false
+		}
+		bin = s[:idx]
+		rest = s[idx:]
+	}
+	if i := strings.LastIndexAny(bin, `/\`); i >= 0 {
+		bin = bin[i+1:]
+	}
+	base := strings.ToLower(bin)
+	if base != "mem4j" && base != "mem4j.exe" {
+		return false
+	}
+	args := strings.Fields(rest)
+	return len(args) >= 2 && args[0] == "hook" && strings.HasPrefix(args[1], "claude-")
+}
+
+func (b *viewStateBuilder) recordInjectAttachment(id, hookEvent, timestamp, body string, requiresUserPromptLog bool) bool {
 	id = strings.TrimSpace(id)
-	body := strings.Join(content, "\n")
 	if id == "" || strings.TrimSpace(body) == "" {
 		return false
 	}
@@ -71,14 +122,34 @@ func (b *viewStateBuilder) ingestInjectAttachment(id, hookEvent, timestamp strin
 	}
 	b.injectBodies[id] = body
 	b.attachments = append(b.attachments, viewInjectAttachment{
-		ID:        id,
-		Turn:      len(b.prompts),
-		HookEvent: strings.TrimSpace(hookEvent),
-		Timestamp: timestamp,
-		BodyLen:   utf8.RuneCountInString(body),
+		ID:                    id,
+		Turn:                  len(b.prompts),
+		HookEvent:             strings.TrimSpace(hookEvent),
+		Timestamp:             timestamp,
+		BodyLen:               utf8.RuneCountInString(body),
+		RequiresUserPromptLog: requiresUserPromptLog,
 	})
 	b.noteTime(timestamp)
 	return true
+}
+
+func (b *viewStateBuilder) ingestHookSuccessAttachment(id, hookEvent, timestamp, command, stdout string) bool {
+	if !isMem4jClaudeHookCommand(command) {
+		return false
+	}
+	var out struct {
+		HookSpecificOutput *struct {
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil || out.HookSpecificOutput == nil {
+		return false
+	}
+	return b.recordInjectAttachment(id, hookEvent, timestamp, out.HookSpecificOutput.AdditionalContext, false)
+}
+
+func (b *viewStateBuilder) ingestUserPromptContextAttachment(id, timestamp string, content []string) bool {
+	return b.recordInjectAttachment(id, "UserPromptSubmit", timestamp, strings.Join(content, "\n"), true)
 }
 
 func timestampDelta(a, b string) time.Duration {
@@ -94,10 +165,15 @@ func timestampDelta(a, b string) time.Duration {
 	return d
 }
 
-func linkInjectAttachments(baseItems []viewItem, attachments []viewInjectAttachment, nextSeq int) []viewItem {
+func linkInjectAttachments(baseItems []viewItem, attachments []viewInjectAttachment, activeUserPromptTurns map[int]bool, nextSeq int) []viewItem {
 	items := slices.Clone(baseItems)
 	if len(attachments) == 0 {
 		return items
+	}
+
+	eligible := make([]bool, len(attachments))
+	for j, att := range attachments {
+		eligible[j] = !att.RequiresUserPromptLog || activeUserPromptTurns[att.Turn]
 	}
 
 	type candidate struct {
@@ -111,7 +187,7 @@ func linkInjectAttachments(baseItems []viewItem, attachments []viewInjectAttachm
 			continue
 		}
 		for j, att := range attachments {
-			if att.Turn != it.Turn || att.HookEvent != it.HookEvent {
+			if !eligible[j] || att.Turn != it.Turn || att.HookEvent != it.HookEvent {
 				continue
 			}
 			candidates = append(candidates, candidate{
@@ -144,7 +220,7 @@ func linkInjectAttachments(baseItems []viewItem, attachments []viewInjectAttachm
 
 	seq := nextSeq
 	for j, att := range attachments {
-		if usedAtt[j] {
+		if !eligible[j] || usedAtt[j] {
 			continue
 		}
 		seq++

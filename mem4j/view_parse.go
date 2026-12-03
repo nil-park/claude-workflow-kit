@@ -35,22 +35,24 @@ type viewItem struct {
 }
 
 type viewStateBuilder struct {
-	cwd          string
-	model        string
-	startedAt    string
-	lastAt       string
-	prompts      []viewPrompt
-	items        []viewItem
-	attachments  []viewInjectAttachment
-	injectBodies map[string]string
-	seenMsgIDs   map[string]bool
-	nextSeq      int
+	cwd                   string
+	model                 string
+	startedAt             string
+	lastAt                string
+	prompts               []viewPrompt
+	items                 []viewItem
+	attachments           []viewInjectAttachment
+	injectBodies          map[string]string
+	userPromptActiveTurns map[int]bool
+	seenMsgIDs            map[string]bool
+	nextSeq               int
 }
 
 func newViewStateBuilder() *viewStateBuilder {
 	return &viewStateBuilder{
-		injectBodies: make(map[string]string),
-		seenMsgIDs:   make(map[string]bool),
+		injectBodies:          make(map[string]string),
+		userPromptActiveTurns: make(map[int]bool),
+		seenMsgIDs:            make(map[string]bool),
 	}
 }
 
@@ -88,9 +90,11 @@ func (b *viewStateBuilder) ingestTranscriptLine(line string) bool {
 		Operation        string          `json:"operation"`
 		Content          json.RawMessage `json:"content"`
 		Attachment       *struct {
-			Type      string   `json:"type"`
-			HookEvent string   `json:"hookEvent"`
-			Content   []string `json:"content"`
+			Type      string          `json:"type"`
+			HookEvent string          `json:"hookEvent"`
+			Command   string          `json:"command"`
+			Stdout    string          `json:"stdout"`
+			Content   json.RawMessage `json:"content"`
 		} `json:"attachment"`
 		Message *struct {
 			ID      string          `json:"id"`
@@ -115,8 +119,19 @@ func (b *viewStateBuilder) ingestTranscriptLine(line string) bool {
 		b.cwd = strings.TrimSpace(raw.CWD)
 	}
 
-	if raw.Type == "attachment" && !raw.IsSidechain && raw.Attachment != nil && raw.Attachment.Type == "hook_additional_context" {
-		return b.ingestInjectAttachment(raw.UUID, raw.Attachment.HookEvent, raw.Timestamp, raw.Attachment.Content)
+	if raw.Type == "attachment" && !raw.IsSidechain && raw.Attachment != nil {
+		switch raw.Attachment.Type {
+		case "hook_success":
+			return b.ingestHookSuccessAttachment(raw.UUID, raw.Attachment.HookEvent, raw.Timestamp, raw.Attachment.Command, raw.Attachment.Stdout)
+		case "hook_additional_context":
+			if strings.TrimSpace(raw.Attachment.HookEvent) == "UserPromptSubmit" {
+				var content []string
+				if err := json.Unmarshal(raw.Attachment.Content, &content); err != nil {
+					return false
+				}
+				return b.ingestUserPromptContextAttachment(raw.UUID, raw.Timestamp, content)
+			}
+		}
 	}
 
 	if raw.Type == "queue-operation" && raw.Operation == "remove" {
@@ -296,7 +311,11 @@ func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
 }
 
 func (b *viewStateBuilder) ingestUserPromptHook(e hookLogEntry) {
-	if e.JudgeMs > 0 || e.JudgeTokens != nil || e.JudgeCostUSD > 0 || len(e.JudgeCandidates) > 0 {
+	if e.Status != "skipped" {
+		b.userPromptActiveTurns[e.Turn] = true
+	}
+	hasJudge := e.JudgeMs > 0 || e.JudgeTokens != nil || e.JudgeCostUSD > 0 || len(e.JudgeCandidates) > 0
+	if hasJudge {
 		tok := hookTokensToView(e.JudgeTokens)
 		var costPtr *float64
 		if e.JudgeCostUSD > 0 {
@@ -318,6 +337,11 @@ func (b *viewStateBuilder) ingestUserPromptHook(e hookLogEntry) {
 		if e.JudgeMs > 0 {
 			parts = append(parts, fmt.Sprintf("(%s)", formatDurationBrief(e.JudgeMs)))
 		}
+		judgeMsg := appendKeyLists(
+			strings.Join(parts, " "),
+			formatLabeledKeys("judge dropped", e.JudgeDropped),
+			formatLabeledKeys("duplicate", e.DroppedKeys),
+		)
 		b.addItem(viewItem{
 			Turn:       e.Turn,
 			Timestamp:  e.Timestamp,
@@ -325,7 +349,7 @@ func (b *viewStateBuilder) ingestUserPromptHook(e hookLogEntry) {
 			Mode:       "sync",
 			Category:   "judge",
 			Event:      "judge",
-			Message:    strings.Join(parts, " "),
+			Message:    judgeMsg,
 			Tokens:     tok,
 			CostUSD:    costPtr,
 			LatencyMs:  latPtr,
@@ -333,13 +357,17 @@ func (b *viewStateBuilder) ingestUserPromptHook(e hookLogEntry) {
 		})
 	}
 
+	hookMsg := formatHookStatus("UserPromptSubmit hook", e.Status, e.Reason, e.DurationMs)
+	if !hasJudge && len(e.DroppedKeys) > 0 {
+		hookMsg = appendKeyLists(hookMsg, formatLabeledKeys("duplicate", e.DroppedKeys))
+	}
 	b.addItem(viewItem{
 		Turn:       e.Turn,
 		Timestamp:  e.Timestamp,
 		Badge:      "hook",
 		Mode:       "sync",
 		Event:      e.Event,
-		Message:    formatHookStatus("UserPromptSubmit hook", e.Status, e.Reason, e.DurationMs),
+		Message:    hookMsg,
 		DurationMs: e.DurationMs,
 	})
 
@@ -360,6 +388,9 @@ func (b *viewStateBuilder) ingestPostToolUseHook(e hookLogEntry) {
 	msg := fmt.Sprintf("PostToolUse hook %s", e.Status)
 	if e.Reason != "" {
 		msg += fmt.Sprintf(" (%s)", e.Reason)
+	}
+	if len(e.DroppedKeys) > 0 {
+		msg = appendKeyLists(msg, formatLabeledKeys("duplicate", e.DroppedKeys))
 	}
 	b.addItem(viewItem{
 		Turn:       e.Turn,

@@ -190,24 +190,86 @@ func TestCollapsePostToolUse(t *testing.T) {
 	}
 }
 
+func hookSuccessTranscriptLine(t *testing.T, uuid, ts, hookEvent, command, stdout string) string {
+	t.Helper()
+	line, err := json.Marshal(map[string]any{
+		"type":      "attachment",
+		"uuid":      uuid,
+		"timestamp": ts,
+		"attachment": map[string]any{
+			"type":       "hook_success",
+			"hookEvent":  hookEvent,
+			"command":    command,
+			"content":    "",
+			"stdout":     stdout,
+			"stderr":     "",
+			"exitCode":   0,
+			"durationMs": 12,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(line)
+}
+
+func hookAdditionalContextStdout(t *testing.T, hookEvent, body string) string {
+	t.Helper()
+	b, err := json.Marshal(map[string]any{
+		"hookSpecificOutput": map[string]any{
+			"hookEventName":     hookEvent,
+			"additionalContext": body,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 func TestViewInjectAttachmentParsingAndLinking(t *testing.T) {
 	b := newViewStateBuilder()
 
 	trLines := []string{
-		`{"type":"attachment","uuid":"att-start","timestamp":"2026-12-03T12:00:00.000Z","attachment":{"type":"hook_additional_context","hookEvent":"SessionStart","content":["session line 1","session line 2"]}}`,
-		`{"type":"attachment","uuid":"att-other","timestamp":"2026-12-03T12:00:00.100Z","attachment":{"type":"other_type","hookEvent":"SessionStart","content":["ignored"]}}`,
+		hookSuccessTranscriptLine(t, "att-start", "2026-12-03T12:00:00.000Z", "SessionStart",
+			"/usr/local/bin/mem4j hook claude-session-start",
+			hookAdditionalContextStdout(t, "SessionStart", "session line 1\nsession line 2")),
+		// Non-mem4j echo SessionStart hook -> ignored.
+		hookSuccessTranscriptLine(t, "att-echo", "2026-12-03T12:00:00.050Z", "SessionStart",
+			"echo 'Context was just compacted.'",
+			"Context was just compacted."),
+		// Non-UserPromptSubmit hook_additional_context -> ignored.
+		`{"type":"attachment","uuid":"att-legacy","timestamp":"2026-12-03T12:00:00.100Z","attachment":{"type":"hook_additional_context","hookEvent":"SessionStart","content":["ignored"]}}`,
 		`{"type":"user","timestamp":"2026-12-03T12:00:01.000Z","cwd":"C:\\Git\\repo","message":{"content":"first prompt"}}`,
+		// UserPromptSubmit reads from hook_additional_context.
 		`{"type":"attachment","uuid":"att-up-1","timestamp":"2026-12-03T12:00:01.200Z","attachment":{"type":"hook_additional_context","hookEvent":"UserPromptSubmit","content":["recalled 한글"]}}`,
-		`{"type":"attachment","uuid":"att-pt-far","timestamp":"2026-12-03T12:00:05.000Z","attachment":{"type":"hook_additional_context","hookEvent":"PostToolUse","content":["earlier post-tool"]}}`,
-		`{"type":"attachment","uuid":"att-pt-near","timestamp":"2026-12-03T12:00:10.000Z","attachment":{"type":"hook_additional_context","hookEvent":"PostToolUse","content":["nearer post-tool"]}}`,
-		`{"type":"attachment","uuid":"att-stop","timestamp":"2026-12-03T12:00:20.000Z","attachment":{"type":"hook_additional_context","hookEvent":"Stop","content":["stop hook body"]}}`,
+		// mem4j hook with empty additionalContext -> ignored.
+		hookSuccessTranscriptLine(t, "att-empty", "2026-12-03T12:00:02.000Z", "PostToolUse",
+			"mem4j hook claude-post-tool-use",
+			hookAdditionalContextStdout(t, "PostToolUse", "")),
+		hookSuccessTranscriptLine(t, "att-pt-far", "2026-12-03T12:00:05.000Z", "PostToolUse",
+			"C:/Users/kwang/.local/bin/mem4j.exe hook claude-post-tool-use",
+			hookAdditionalContextStdout(t, "PostToolUse", "earlier post-tool")),
+		hookSuccessTranscriptLine(t, "att-pt-near", "2026-12-03T12:00:10.000Z", "PostToolUse",
+			`"C:\Program Files\mem4j\mem4j.exe" hook claude-post-tool-use`,
+			hookAdditionalContextStdout(t, "PostToolUse", "nearer post-tool")),
+		// Non-mem4j Stop hook (e.g. anti-claudeism) -> ignored.
+		hookSuccessTranscriptLine(t, "att-stop", "2026-12-03T12:00:20.000Z", "Stop",
+			"한국어 문체 검수 중",
+			hookAdditionalContextStdout(t, "Stop", "stop hook body")),
+		// Turn 2: UserPromptSubmit hook_additional_context with no mem4j log entry -> not shown.
+		`{"type":"user","timestamp":"2026-12-03T12:01:00.000Z","message":{"content":"second prompt"}}`,
+		`{"type":"attachment","uuid":"att-up-nolog","timestamp":"2026-12-03T12:01:00.200Z","attachment":{"type":"hook_additional_context","hookEvent":"UserPromptSubmit","content":["other hook prompt context"]}}`,
+		// Turn 3: UserPromptSubmit hook_additional_context with only skipped mem4j log entry -> not shown.
+		`{"type":"user","timestamp":"2026-12-03T12:02:00.000Z","message":{"content":"third prompt"}}`,
+		`{"type":"attachment","uuid":"att-up-skipped","timestamp":"2026-12-03T12:02:00.200Z","attachment":{"type":"hook_additional_context","hookEvent":"UserPromptSubmit","content":["skipped turn context"]}}`,
 	}
 	for _, line := range trLines {
 		b.ingestTranscriptLine(line)
 	}
 
-	if len(b.attachments) != 5 {
-		t.Fatalf("attachments = %d, want 5: %+v", len(b.attachments), b.attachments)
+	if len(b.attachments) != 6 {
+		t.Fatalf("attachments = %d, want 6: %+v", len(b.attachments), b.attachments)
 	}
 	startBody, ok := b.injectBody("att-start")
 	if b.attachments[0].Turn != 0 || !ok || startBody != "session line 1\nsession line 2" {
@@ -216,10 +278,16 @@ func TestViewInjectAttachmentParsingAndLinking(t *testing.T) {
 	if b.attachments[1].Turn != 1 || b.attachments[1].BodyLen != 11 {
 		t.Fatalf("unexpected UserPromptSubmit attachment: %+v", b.attachments[1])
 	}
+	for _, ignoredID := range []string{"att-echo", "att-legacy", "att-empty", "att-stop"} {
+		if _, found := b.injectBody(ignoredID); found {
+			t.Fatalf("ignored attachment %q should not be stored", ignoredID)
+		}
+	}
 
 	logLines := []string{
 		`{"ts":"2026-12-03T12:00:01.050Z","event":"claude-user-prompt","turn":1,"status":"ok","matchedKeys":["statement:a"],"judgeKept":["statement:a"],"durationMs":50}`,
 		`{"ts":"2026-12-03T12:00:09.900Z","event":"claude-post-tool-use","turn":1,"status":"ok","matchedKeys":["statement:b"],"durationMs":10}`,
+		`{"ts":"2026-12-03T12:02:00.100Z","event":"claude-user-prompt","turn":3,"status":"skipped","reason":"short","durationMs":1}`,
 	}
 	for _, line := range logLines {
 		b.ingestHookLogLine(line)
@@ -241,10 +309,13 @@ func TestViewInjectAttachmentParsingAndLinking(t *testing.T) {
 		byTurn[g.Turn] = g.Items
 	}
 
-	var foundStart, foundLinkedUP, foundLinkedPT, foundUnlinkedPT, foundStop bool
+	var foundStart, foundLinkedUP, foundLinkedPT, foundUnlinkedPT bool
 	for _, it := range byTurn[0] {
 		if it.Badge == "inject" && it.InjectID == "att-start" && it.Message == "SessionStart injected" && it.InjectLen == len("session line 1\nsession line 2") {
 			foundStart = true
+		}
+		if it.InjectID == "att-echo" {
+			t.Fatalf("non-mem4j SessionStart hook should not produce an inject row: %+v", it)
 		}
 	}
 	for _, it := range byTurn[1] {
@@ -261,15 +332,20 @@ func TestViewInjectAttachmentParsingAndLinking(t *testing.T) {
 			if it.Message == "PostToolUse injected" && it.InjectLen == len("earlier post-tool") {
 				foundUnlinkedPT = true
 			}
-		case "att-stop":
-			if it.Message == "Stop injected" && it.InjectLen == len("stop hook body") {
-				foundStop = true
+		case "att-stop", "att-empty":
+			t.Fatalf("ignored hook %q should not produce an inject row: %+v", it.InjectID, it)
+		}
+	}
+	for _, turn := range []int{2, 3} {
+		for _, it := range byTurn[turn] {
+			if it.Badge == "inject" {
+				t.Fatalf("turn %d should have no inject row, got %+v", turn, it)
 			}
 		}
 	}
-	if !foundStart || !foundLinkedUP || !foundLinkedPT || !foundUnlinkedPT || !foundStop {
-		t.Fatalf("missing expected inject rows: start=%v up=%v ptNear=%v ptFar=%v stop=%v; turns=%+v",
-			foundStart, foundLinkedUP, foundLinkedPT, foundUnlinkedPT, foundStop, snap.Turns)
+	if !foundStart || !foundLinkedUP || !foundLinkedPT || !foundUnlinkedPT {
+		t.Fatalf("missing expected inject rows: start=%v up=%v ptNear=%v ptFar=%v; turns=%+v",
+			foundStart, foundLinkedUP, foundLinkedPT, foundUnlinkedPT, snap.Turns)
 	}
 }
 
@@ -311,6 +387,80 @@ func TestViewInjectKeyFiltering(t *testing.T) {
 	}
 	if len(injectByTurn[4]) != 1 || injectByTurn[4][0].Message != "PostToolUse injected [statement:kept]" {
 		t.Fatalf("turn 4 inject row = %+v, want PostToolUse injected [statement:kept]", injectByTurn[4])
+	}
+}
+
+func TestViewJudgeAndHookDroppedKeyMessages(t *testing.T) {
+	b := newViewStateBuilder()
+	logLines := []string{
+		// Turn 1: judge ran with both judgeDropped and droppedKeys.
+		`{"ts":"2026-12-03T12:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","matchedKeys":["statement:a","event:b","reminder:c"],"droppedKeys":["reminder:c"],"judgeCandidates":["statement:a","event:b","statement:kept"],"judgeKept":["statement:kept"],"judgeDropped":["statement:a","event:b"],"judgeModel":"haiku","judgeMs":1200,"durationMs":1300}`,
+		// Turn 2: judge ran with neither judgeDropped nor droppedKeys.
+		`{"ts":"2026-12-03T12:00:02Z","event":"claude-user-prompt","turn":2,"status":"ok","judgeCandidates":["statement:k"],"judgeKept":["statement:k"],"judgeModel":"haiku","judgeMs":500,"durationMs":550}`,
+		// Turn 3: judge did not run, but droppedKeys is non-empty -> duplicate list on UserPromptSubmit hook row.
+		`{"ts":"2026-12-03T12:00:03Z","event":"claude-user-prompt","turn":3,"status":"ok","matchedKeys":["reminder:dup"],"droppedKeys":["reminder:dup"],"durationMs":20}`,
+		// Turn 4: PostToolUse with duplicates + two PostToolUse without duplicates (the two without should collapse).
+		`{"ts":"2026-12-03T12:00:04Z","event":"claude-post-tool-use","turn":4,"status":"ok","matchedKeys":["statement:x","event:dup"],"droppedKeys":["event:dup"],"durationMs":15}`,
+		`{"ts":"2026-12-03T12:00:05Z","event":"claude-post-tool-use","turn":4,"status":"ok","durationMs":10}`,
+		`{"ts":"2026-12-03T12:00:06Z","event":"claude-post-tool-use","turn":4,"status":"ok","durationMs":20}`,
+	}
+	for _, line := range logLines {
+		b.ingestHookLogLine(line)
+	}
+
+	snap := buildSnapshot(b, "sess-drop", "")
+	byTurn := make(map[int][]viewItem)
+	for _, g := range snap.Turns {
+		byTurn[g.Turn] = g.Items
+	}
+
+	findEvent := func(turn int, event string) []viewItem {
+		var out []viewItem
+		for _, it := range byTurn[turn] {
+			if it.Event == event {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+
+	t1Judge := findEvent(1, "judge")
+	wantT1Judge := "judge kept 1/3 haiku (1.2s); judge dropped [statement:a, event:b]; duplicate [reminder:c]"
+	if len(t1Judge) != 1 || t1Judge[0].Message != wantT1Judge {
+		t.Fatalf("turn 1 judge = %+v, want %q", t1Judge, wantT1Judge)
+	}
+	t1Hook := findEvent(1, "claude-user-prompt")
+	if len(t1Hook) != 1 || strings.Contains(t1Hook[0].Message, "duplicate") {
+		t.Fatalf("turn 1 hook should not repeat duplicate list when judge ran: %+v", t1Hook)
+	}
+
+	t2Judge := findEvent(2, "judge")
+	wantT2Judge := "judge kept 1/1 haiku (500ms)"
+	if len(t2Judge) != 1 || t2Judge[0].Message != wantT2Judge {
+		t.Fatalf("turn 2 judge = %+v, want %q", t2Judge, wantT2Judge)
+	}
+
+	t3Hook := findEvent(3, "claude-user-prompt")
+	wantT3Hook := "UserPromptSubmit hook ok (20ms); duplicate [reminder:dup]"
+	if len(t3Hook) != 1 || t3Hook[0].Message != wantT3Hook {
+		t.Fatalf("turn 3 hook = %+v, want %q", t3Hook, wantT3Hook)
+	}
+
+	t4Post := findEvent(4, "claude-post-tool-use")
+	if len(t4Post) != 2 {
+		t.Fatalf("turn 4 post-tool-use rows = %d, want 2 (1 collapsed + 1 with duplicate): %+v", len(t4Post), t4Post)
+	}
+	var foundCollapsed, foundDup bool
+	for _, it := range t4Post {
+		if it.Message == "PostToolUse hook ok" && it.Count == 2 {
+			foundCollapsed = true
+		}
+		if it.Message == "PostToolUse hook ok; duplicate [event:dup]" && it.Count == 1 {
+			foundDup = true
+		}
+	}
+	if !foundCollapsed || !foundDup {
+		t.Fatalf("turn 4 post-tool-use unexpected: %+v", t4Post)
 	}
 }
 
