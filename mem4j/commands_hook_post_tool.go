@@ -63,6 +63,7 @@ func runPostToolUseHook(configPath, logPath, stateDir string, stdin io.Reader, s
 		return
 	}
 	sessionID = in.SessionID
+	entry.ToolName = in.ToolName
 	statePath, _ := resolveSessionStatePath(false, in.ScratchpadDir, in.SessionID, stateDir)
 	identifiers := extractToolIdentifiers(in)
 	if len(identifiers) > 0 {
