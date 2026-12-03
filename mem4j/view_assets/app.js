@@ -5,6 +5,11 @@
   let visibleTurns = PAGE_SIZE;
   let latestState = null;
 
+  const expandedInjects = new Set();
+  const injectBodyCache = new Map();
+  const injectErrorMap = new Map();
+  const injectLoadingSet = new Set();
+
   const newerNoticeEl = document.getElementById("newer-notice");
   const sessionMetaEl = document.getElementById("session-meta");
   const liveStatusEl = document.getElementById("live-status");
@@ -136,6 +141,45 @@
     return item.message || "";
   }
 
+  function fetchInjectBody(id) {
+    if (injectBodyCache.has(id) || injectLoadingSet.has(id)) {
+      return;
+    }
+    injectLoadingSet.add(id);
+    injectErrorMap.delete(id);
+    fetch("/api/inject/" + encodeURIComponent(id))
+      .then(function (resp) {
+        if (!resp.ok) {
+          throw new Error("HTTP " + resp.status);
+        }
+        return resp.text();
+      })
+      .then(function (text) {
+        injectBodyCache.set(id, text);
+        injectErrorMap.delete(id);
+      })
+      .catch(function (err) {
+        const detail = err && err.message ? err.message : "network error";
+        injectErrorMap.set(id, "Failed to load body (" + detail + ")");
+      })
+      .finally(function () {
+        injectLoadingSet.delete(id);
+        if (latestState) {
+          renderTimeline(latestState.turns || []);
+        }
+      });
+  }
+
+  function formatInjectToggleLabel(item, expanded) {
+    if (expanded) {
+      return "Hide";
+    }
+    if (item.injectLen > 0) {
+      return "Show (" + formatNumber(item.injectLen) + " chars)";
+    }
+    return "Show";
+  }
+
   function renderTimeline(turns) {
     timelineEl.replaceChildren();
     if (!turns || turns.length === 0) {
@@ -166,9 +210,48 @@
         );
         const modeCls = item.mode === "async" ? "item-mode async" : "item-mode";
         row.appendChild(createEl("span", modeCls, item.mode || "sync"));
-        row.appendChild(createEl("span", "item-msg", formatItemMessage(item)));
+
+        const msgEl = createEl("span", "item-msg", formatItemMessage(item));
+        if (item.injectId) {
+          const injectId = item.injectId;
+          const expanded = expandedInjects.has(injectId);
+          const btn = createEl(
+            "button",
+            "inject-toggle",
+            formatInjectToggleLabel(item, expanded),
+          );
+          btn.type = "button";
+          btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+          btn.addEventListener("click", function () {
+            if (expandedInjects.has(injectId)) {
+              expandedInjects.delete(injectId);
+            } else {
+              expandedInjects.add(injectId);
+              if (!injectBodyCache.has(injectId)) {
+                fetchInjectBody(injectId);
+              }
+            }
+            if (latestState) {
+              renderTimeline(latestState.turns || []);
+            }
+          });
+          msgEl.appendChild(btn);
+        }
+        row.appendChild(msgEl);
         row.appendChild(createEl("span", "item-cost", formatCost(item.costUsd)));
         list.appendChild(row);
+
+        if (item.injectId && expandedInjects.has(item.injectId)) {
+          const bodyWrap = createEl("div", "inject-body-wrap");
+          if (injectBodyCache.has(item.injectId)) {
+            bodyWrap.appendChild(createEl("pre", "inject-body", injectBodyCache.get(item.injectId)));
+          } else if (injectErrorMap.has(item.injectId)) {
+            bodyWrap.appendChild(createEl("div", "inject-error", injectErrorMap.get(item.injectId)));
+          } else {
+            bodyWrap.appendChild(createEl("div", "inject-loading", "Loading..."));
+          }
+          list.appendChild(bodyWrap);
+        }
       }
       card.appendChild(list);
       timelineEl.appendChild(card);

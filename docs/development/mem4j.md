@@ -174,6 +174,12 @@
 - 화면은 세션 헤더, 카테고리별 집계 표(`main`, `judge`, `rewrite`, `gather`, 합계), 백그라운드 대 메인 비용 비율, 프롬프트별 타임라인으로 구성한다.
   - 타임라인은 최근 20개 프롬프트를 기본으로 보여 주고, 이전 프롬프트는 버튼으로 펼친다.
   - 같은 메시지가 연속되는 `PostToolUse` 항목은 하나로 묶어 횟수와 평균 소요 시간을 표시한다.
+  - 주입(`inject`) 행의 버튼으로 mem4j가 메인 세션에 실제로 주입한 본문을 펼쳐 볼 수 있다.
+    - 본문은 처음 펼칠 때 `/api/inject/<ID>`로 불러온다.
+    - `SessionStart`와 `PostToolUse`는 mem4j `hook_success` 첨부의 `stdout` JSON에서 본문을 읽는다.
+    - `UserPromptSubmit`은 `hook_additional_context` 첨부에서 읽는다.
+      - 같은 턴에 `skipped`가 아닌 `claude-user-prompt` 로그가 있을 때만 표시한다.
+  - 판정 행에는 판정 모델이 버린 키와 중복으로 제외한 키를 함께 표시하며, 판정 없이 중복 키만 있으면 훅 행에 표시한다.
 - 비용은 모델별 API 단가표로 추산하며, `judge`는 로그의 `judgeCostUsd`를 그대로 사용한다.
   - `rewrite` 워커는 100K 초과 `haiku` 단가를 적용하고, 과거 로그의 `cacheCreation` 단일 필드는 1시간 단가로 계산한다.
   - 단가표에 없는 모델은 토큰 수만 표시하고 비용은 비워 둔다.
