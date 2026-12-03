@@ -228,12 +228,16 @@ func linkInjectAttachments(baseItems []viewItem, attachments []viewInjectAttachm
 		if eventLabel == "" {
 			eventLabel = "hook"
 		}
+		mode := "sync"
+		if att.HookEvent == "PostToolUse" {
+			mode = "async"
+		}
 		items = append(items, viewItem{
 			Seq:       seq,
 			Turn:      att.Turn,
 			Timestamp: att.Timestamp,
 			Badge:     "inject",
-			Mode:      "sync",
+			Mode:      mode,
 			Event:     "inject",
 			HookEvent: att.HookEvent,
 			Message:   fmt.Sprintf("%s injected", eventLabel),

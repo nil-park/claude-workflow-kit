@@ -65,7 +65,7 @@ func TestGatherJobRoundTripAndHelpVisibility(t *testing.T) {
 		t.Fatalf("hook --help failed: %v", err)
 	}
 	help := stdout.String()
-	if strings.Contains(help, "claude-gather-worker") {
+	if strings.Contains(help, "claude-distill-worker") {
 		t.Fatalf("hidden gather worker appeared in help:\n%s", help)
 	}
 	for _, visible := range []string{"claude-pre-compact", "claude-session-end"} {

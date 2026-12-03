@@ -112,7 +112,7 @@
   - 메인 모델 계열이 `opus` 또는 `fable`일 때에만 작업 파일(`mem4j-gather-job-<트리거>-*.json`)을 생성한다.
     - 메인 모델 ID는 트랜스크립트의 마지막 비-사이드체인 `assistant` 항목에서 우선 읽고, 없으면 상태 파일의 `model`로 폴백한다.
     - 갈무리 워커의 `claude -p` 분기 호출에는 버전이 붙은 ID 대신 계열 별칭(`opus` 또는 `fable`)을 넘긴다.
-    - 숨김 서브커맨드 `mem4j hook claude-gather-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
+    - 숨김 서브커맨드 `mem4j hook claude-distill-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
     - `SessionEnd` 훅은 실행 예산이 1.5초이므로 작업 파일 생성과 프로세스 시작만 수행하고 반환한다.
   - `SessionEnd` 갈무리 워커는 운영체제 잠금(`mem4j-gather.lock`)으로 세션당 하나만 실행한다.
     - Windows에서는 `LockFileEx`, 그 외 OS에서는 `flock`을 사용한다.
@@ -134,8 +134,8 @@
   - 세션별 로그에 갈무리 실행 내역을 기록한다.
     - `claude-stop`: `turn`
     - `claude-pre-compact`, `claude-session-end`: `turn`, `workerStarted`
-    - `claude-gather-worker`: `turn`, `trigger`, `queued`, `turnRange`, `changeCount`, `proposalCount`, `gatherMs`, `gatherModel`, `gatherTokens`
-    - `claude-gather-rerun`: `turn`, `status`(`set` 또는 `consumed`), `trigger`
+    - `claude-distill-worker`: `turn`, `trigger`, `queued`, `turnRange`, `changeCount`, `proposalCount`, `distillMs`, `distillModel`, `distillTokens`
+    - `claude-distill-rerun`: `turn`, `status`(`set` 또는 `consumed`), `trigger`
 
 ## 워커 세션 분기
 
@@ -172,7 +172,7 @@
   - 메인 세션 응답은 `message.id` 기준으로 중복을 제거해 한 번만 집계한다.
   - 로그의 턴 번호는 트랜스크립트의 사용자 프롬프트, 다른 세션에서 온 메시지(`<cross-session-message>`), 큐 주입(`queue-operation` `remove`) 순번에 대응시킨다.
     - 요청 중단 표시(`[Request interrupted by user`로 시작하는 메시지)는 프롬프트로 세지 않는다.
-- 화면은 세션 헤더, 카테고리별 집계 표(`main`, `judge`, `rewrite`, `gather`, 합계), 백그라운드 대 메인 비용 비율, 프롬프트별 타임라인으로 구성한다.
+- 화면은 세션 헤더, 카테고리별 집계 표(`main`, `judge`, `rewrite`, `distill`, 합계), 백그라운드 대 메인 비용 비율, 프롬프트별 타임라인으로 구성한다.
   - 타임라인은 최근 20개 프롬프트를 기본으로 보여 주고, 이전 프롬프트는 버튼으로 펼친다.
   - 턴마다 `main` 행은 토큰과 비용을 합쳐 한 행으로 만들고 해당 턴의 맨 위에 배치한다.
     - 비용을 계산하지 못한 응답이 하나라도 포함되면 합친 행에는 비용을 표시하지 않는다.
@@ -185,6 +185,7 @@
     - `SessionStart`와 `PostToolUse`는 mem4j `hook_success` 첨부의 `stdout` JSON에서 본문을 읽는다.
     - `UserPromptSubmit`은 `hook_additional_context` 첨부에서 읽는다.
       - 같은 턴에 `skipped`가 아닌 `claude-user-prompt` 로그가 있을 때만 표시한다.
+  - `PostToolUse` 주입 행은 `async`로 표시하고, 타임라인 행의 비용은 해당 행 배지와 같은 글자색으로 표시한다.
   - 판정 행에는 판정 모델이 버린 키와 중복으로 제외한 키를 함께 표시하며, 판정 없이 중복 키만 있으면 훅 행에 표시한다.
 - 비용은 모델별 API 단가표로 추산하며, `judge`는 로그의 `judgeCostUsd`를 그대로 사용한다.
   - `rewrite` 워커는 100K 초과 `haiku` 단가를 적용하고, 과거 로그의 `cacheCreation` 단일 필드는 1시간 단가로 계산한다.

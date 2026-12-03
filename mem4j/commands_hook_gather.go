@@ -59,10 +59,10 @@ func startDetachedGatherWorker(jobPath string) error {
 	if err != nil {
 		return fmt.Errorf("resolve executable: %w", err)
 	}
-	cmd := exec.Command(exe, "hook", "claude-gather-worker", jobPath)
+	cmd := exec.Command(exe, "hook", "claude-distill-worker", jobPath)
 	configureDetachedProcess(cmd)
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start gather worker: %w", err)
+		return fmt.Errorf("start distill worker: %w", err)
 	}
 	_ = cmd.Process.Release()
 	return nil

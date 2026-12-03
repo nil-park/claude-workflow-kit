@@ -96,8 +96,8 @@ func TestViewParsingDedupAndPricing(t *testing.T) {
 		`{"ts":"2026-12-03T12:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","matchedKeys":["statement:a"],"judgeCandidates":["statement:a"],"judgeKept":["statement:a"],"rewrite":true,"judgeMs":500,"judgeModel":"haiku","judgeTokens":{"input":10,"cacheCreation1h":1000,"cacheRead":200,"output":20},"judgeCostUsd":0.0025,"durationMs":600}`,
 		`{"ts":"2026-12-03T12:00:03Z","event":"claude-rewrite-worker","turn":1,"status":"ok","rewriteMs":1200,"rewriteModel":"haiku","rewriteTokens":{"input":100,"cacheCreation":2000,"cacheRead":10000,"output":50},"durationMs":1250}`,
 		`{"ts":"2026-12-03T12:00:03Z","event":"claude-post-tool-use","turn":1,"status":"ok","matchedKeys":["statement:async1"],"droppedKeys":["event:dup1"],"durationMs":15}`,
-		`{"ts":"2026-12-03T12:00:04Z","event":"claude-gather-rerun","turn":1,"status":"set","trigger":"session-end"}`,
-		`{"ts":"2026-12-03T12:00:05Z","event":"claude-gather-worker","turn":1,"status":"ok","trigger":"session-end","turnRange":"1..1","changeCount":1,"gatherMs":2000,"gatherModel":"opus","gatherTokens":{"input":100,"cacheCreation5m":1000,"cacheCreation1h":2000,"cacheRead":5000,"output":100},"durationMs":2050}`,
+		`{"ts":"2026-12-03T12:00:04Z","event":"claude-distill-rerun","turn":1,"status":"set","trigger":"session-end"}`,
+		`{"ts":"2026-12-03T12:00:05Z","event":"claude-distill-worker","turn":1,"status":"ok","trigger":"session-end","turnRange":"1..1","changeCount":1,"distillMs":2000,"distillModel":"opus","distillTokens":{"input":100,"cacheCreation5m":1000,"cacheCreation1h":2000,"cacheRead":5000,"output":100},"durationMs":2050}`,
 	}
 	for _, line := range logLines {
 		b.ingestHookLogLine(line)
@@ -127,8 +127,8 @@ func TestViewParsingDedupAndPricing(t *testing.T) {
 	// (100*0.50 + 2000*1.00 + 10000*0.05 + 50*2.50) / 1e6 = 0.002675
 	assertApproxUSD(t, "rewrite", byCat["rewrite"].CostUSD, 0.002675)
 
-	// Gather opus: (100*4 + 1000*5 + 2000*8 + 5000*0.20 + 100*20) / 1e6 = 0.0244
-	assertApproxUSD(t, "gather", byCat["gather"].CostUSD, 0.0244)
+	// Distill opus: (100*4 + 1000*5 + 2000*8 + 5000*0.20 + 100*20) / 1e6 = 0.0244
+	assertApproxUSD(t, "distill", byCat["distill"].CostUSD, 0.0244)
 
 	if snap.Summary.BackgroundMainRatio == nil {
 		t.Fatal("expected background/main ratio")
@@ -142,7 +142,7 @@ func TestViewParsingDedupAndPricing(t *testing.T) {
 	foundPostToolInject := false
 	for _, g := range snap.Turns {
 		for _, it := range g.Items {
-			if it.Event == "claude-gather-rerun" && strings.Contains(it.Message, "set") {
+			if it.Event == "claude-distill-rerun" && strings.Contains(it.Message, "set") {
 				foundRerun = true
 			}
 			if it.Badge == "inject" && strings.Contains(it.Message, "PostToolUse") && strings.Contains(it.Message, "statement:async1") {
@@ -151,7 +151,7 @@ func TestViewParsingDedupAndPricing(t *testing.T) {
 		}
 	}
 	if !foundRerun {
-		t.Fatal("expected claude-gather-rerun row in timeline")
+		t.Fatal("expected claude-distill-rerun row in timeline")
 	}
 	if !foundPostToolInject {
 		t.Fatal("expected PostToolUse async recall inject row in timeline")
@@ -468,7 +468,7 @@ func TestViewMergeMainItems(t *testing.T) {
 		b.ingestTranscriptLine(line)
 	}
 	// Add a hook row after the last main item in turn 1, and one in turn 3 (no main items).
-	b.ingestHookLogLine(`{"ts":"2026-12-03T12:00:20Z","event":"claude-gather-worker","turn":1,"status":"ok","trigger":"pre-compact","durationMs":100}`)
+	b.ingestHookLogLine(`{"ts":"2026-12-03T12:00:20Z","event":"claude-distill-worker","turn":1,"status":"ok","trigger":"pre-compact","durationMs":100}`)
 	b.ingestHookLogLine(`{"ts":"2026-12-03T12:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","durationMs":10}`)
 	b.ingestHookLogLine(`{"ts":"2026-12-03T12:02:01Z","event":"claude-user-prompt","turn":3,"status":"ok","durationMs":10}`)
 
@@ -500,7 +500,7 @@ func TestViewMergeMainItems(t *testing.T) {
 	// m1: (1000*4 + 2000*5 + 5000*0.2 + 200*20) / 1e6 = 0.019
 	// m2: (500*4 + 1000*8 + 5000*0.2 + 300*20) / 1e6 = 0.017
 	assertApproxUSD(t, "turn 1 merged main", m.CostUSD, 0.036)
-	if t1[1].Event != "claude-gather-worker" || t1[2].Event != "claude-user-prompt" {
+	if t1[1].Event != "claude-distill-worker" || t1[2].Event != "claude-user-prompt" {
 		t.Fatalf("turn 1 non-main order unexpected: %+v", t1[1:])
 	}
 
@@ -628,6 +628,121 @@ func TestViewSkipsInterruptedPromptLines(t *testing.T) {
 	}
 	if len(turn2.Items) != 1 || turn2.Items[0].Event != "claude-user-prompt" {
 		t.Fatalf("turn 2 items = %+v, want claude-user-prompt row", turn2.Items)
+	}
+}
+
+func TestViewInjectRowModes(t *testing.T) {
+	b := newViewStateBuilder()
+
+	// Turn 1: UserPromptSubmit log-based inject (sync) + PostToolUse log-based inject (async).
+	b.ingestTranscriptLine(`{"type":"user","timestamp":"2026-12-04T00:00:00Z","cwd":"C:\\Git\\repo","message":{"content":"turn 1"}}`)
+	b.ingestHookLogLine(`{"ts":"2026-12-04T00:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","matchedKeys":["reminder:r1"],"durationMs":10}`)
+	b.ingestHookLogLine(`{"ts":"2026-12-04T00:00:02Z","event":"claude-post-tool-use","turn":1,"status":"ok","toolName":"Read","matchedKeys":["statement:s1"],"durationMs":5}`)
+
+	// Turn 2: unlinked PostToolUse hook_success attachment -> async inject row.
+	b.ingestTranscriptLine(`{"type":"user","timestamp":"2026-12-04T00:01:00Z","message":{"content":"turn 2"}}`)
+	b.ingestTranscriptLine(`{"type":"attachment","uuid":"att-post-unlinked","timestamp":"2026-12-04T00:01:01Z","attachment":{"type":"hook_success","hookEvent":"PostToolUse","command":"mem4j hook claude-post-tool-use","stdout":"{\"hookSpecificOutput\":{\"additionalContext\":\"async body\"}}"}}`)
+
+	snap := buildSnapshot(b, "sess-inject-mode", "")
+	byTurn := make(map[int][]viewItem)
+	for _, g := range snap.Turns {
+		byTurn[g.Turn] = g.Items
+	}
+
+	var gotUserPrompt, gotPostLog bool
+	for _, it := range byTurn[1] {
+		if it.Badge != "inject" {
+			continue
+		}
+		switch it.HookEvent {
+		case "UserPromptSubmit":
+			gotUserPrompt = true
+			if it.Mode != "sync" {
+				t.Fatalf("UserPromptSubmit inject mode = %q, want sync", it.Mode)
+			}
+		case "PostToolUse":
+			gotPostLog = true
+			if it.Mode != "async" {
+				t.Fatalf("PostToolUse log inject mode = %q, want async", it.Mode)
+			}
+		}
+	}
+	if !gotUserPrompt || !gotPostLog {
+		t.Fatalf("turn 1 missing expected inject rows (userPrompt=%v, postLog=%v): %+v", gotUserPrompt, gotPostLog, byTurn[1])
+	}
+
+	var gotPostUnlinked bool
+	for _, it := range byTurn[2] {
+		if it.Badge == "inject" && it.HookEvent == "PostToolUse" {
+			gotPostUnlinked = true
+			if it.Mode != "async" {
+				t.Fatalf("PostToolUse unlinked attachment inject mode = %q, want async", it.Mode)
+			}
+		}
+	}
+	if !gotPostUnlinked {
+		t.Fatalf("turn 2 missing unlinked PostToolUse inject row: %+v", byTurn[2])
+	}
+}
+
+func TestViewDistillDisplayNames(t *testing.T) {
+	b := newViewStateBuilder()
+
+	logLines := []string{
+		`{"ts":"2026-12-04T00:00:01Z","event":"claude-pre-compact","turn":1,"status":"ok","workerStarted":true,"durationMs":10}`,
+		`{"ts":"2026-12-04T00:00:02Z","event":"claude-session-end","turn":1,"status":"ok","workerStarted":true,"durationMs":10}`,
+		`{"ts":"2026-12-04T00:00:03Z","event":"claude-distill-rerun","turn":1,"status":"set","trigger":"session-end"}`,
+		`{"ts":"2026-12-04T00:00:04Z","event":"claude-distill-worker","turn":1,"status":"ok","trigger":"pre-compact","distillModel":"opus","durationMs":120}`,
+	}
+	for _, line := range logLines {
+		b.ingestHookLogLine(line)
+	}
+
+	snap := buildSnapshot(b, "sess-distill", "")
+
+	var distillRow *viewCategoryRow
+	for i := range snap.Summary.Rows {
+		if snap.Summary.Rows[i].Category == "distill" {
+			distillRow = &snap.Summary.Rows[i]
+			break
+		}
+	}
+	if distillRow == nil || distillRow.Label != "Distill" {
+		t.Fatalf("distill summary row = %+v, want label Distill", distillRow)
+	}
+
+	var gotPreCompact, gotSessionEnd, gotRerun, gotWorker bool
+	for _, g := range snap.Turns {
+		for _, it := range g.Items {
+			switch it.Event {
+			case "claude-pre-compact":
+				gotPreCompact = true
+				if !strings.Contains(it.Message, "started distill worker") {
+					t.Fatalf("pre-compact message = %q, want started distill worker", it.Message)
+				}
+			case "claude-session-end":
+				gotSessionEnd = true
+				if !strings.Contains(it.Message, "started distill worker") {
+					t.Fatalf("session-end message = %q, want started distill worker", it.Message)
+				}
+			case "claude-distill-rerun":
+				gotRerun = true
+				if !strings.HasPrefix(it.Message, "distill rerun mark ") {
+					t.Fatalf("distill-rerun message = %q, want prefix distill rerun mark", it.Message)
+				}
+			case "claude-distill-worker":
+				gotWorker = true
+				if it.Category != "distill" {
+					t.Fatalf("distill-worker category = %q, want distill", it.Category)
+				}
+				if !strings.HasPrefix(it.Message, "distill worker ") {
+					t.Fatalf("distill-worker message = %q, want prefix distill worker", it.Message)
+				}
+			}
+		}
+	}
+	if !gotPreCompact || !gotSessionEnd || !gotRerun || !gotWorker {
+		t.Fatalf("missing expected rows (preCompact=%v, sessionEnd=%v, rerun=%v, worker=%v)", gotPreCompact, gotSessionEnd, gotRerun, gotWorker)
 	}
 }
 

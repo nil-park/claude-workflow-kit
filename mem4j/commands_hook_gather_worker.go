@@ -15,7 +15,7 @@ type gatherRunFunc func(ctx context.Context, sessionID, model string, turns []cl
 
 func parseGatherWorkerHook(args []string) (parsedCommand, error) {
 	if len(args) != 1 || args[0] == "" {
-		return parsedCommand{}, errors.New("usage: mem4j hook claude-gather-worker <job-file>")
+		return parsedCommand{}, errors.New("usage: mem4j hook claude-distill-worker <job-file>")
 	}
 	jobPath := args[0]
 	return parsedCommand{
@@ -28,7 +28,7 @@ func parseGatherWorkerHook(args []string) (parsedCommand, error) {
 
 func runGatherWorkerHook(jobPath string, stderr io.Writer) {
 	start := time.Now()
-	entry := hookLogEntry{Event: "claude-gather-worker", Status: "ok"}
+	entry := hookLogEntry{Event: "claude-distill-worker", Status: "ok"}
 	logPath, sessionID := "", ""
 	defer func() {
 		entry.DurationMs = time.Since(start).Milliseconds()
@@ -117,7 +117,7 @@ func runGatherWorker(
 
 func appendGatherRerunLog(job gatherJob, status string) {
 	appendHookLog(job.LogPath, job.SessionID, hookLogEntry{
-		Event:   "claude-gather-rerun",
+		Event:   "claude-distill-rerun",
 		Turn:    job.TurnIndex,
 		Status:  status,
 		Trigger: job.Trigger,

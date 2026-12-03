@@ -11,6 +11,9 @@
   --cost-green: #1a7f37;
   --cost-warn: #9a6700;
   --cost-high: #cf222e;
+  --badge-main-color: #0969da;
+  --badge-judge-color: #8250df;
+  --badge-fork-color: #bc4c00;
 }
 
 * {
@@ -268,7 +271,7 @@ body {
 
 .badge-main {
   background: #ddf4ff;
-  color: #0969da;
+  color: var(--badge-main-color);
 }
 
 .badge-hook {
@@ -278,12 +281,12 @@ body {
 
 .badge-judge {
   background: #fbefff;
-  color: #8250df;
+  color: var(--badge-judge-color);
 }
 
 .badge-fork {
   background: #fff1e5;
-  color: #bc4c00;
+  color: var(--badge-fork-color);
 }
 
 .badge-inject {
@@ -317,6 +320,18 @@ body {
   color: var(--cost-green);
   white-space: nowrap;
   text-align: right;
+}
+
+.item-cost.cost-main {
+  color: var(--badge-main-color);
+}
+
+.item-cost.cost-judge {
+  color: var(--badge-judge-color);
+}
+
+.item-cost.cost-fork {
+  color: var(--badge-fork-color);
 }
 
 .inject-toggle {
