@@ -13,10 +13,12 @@ import (
 const maxHookLogBytes int64 = 5 * 1024 * 1024
 
 type hookTokenUsage struct {
-	Input         int `json:"input,omitempty"`
-	CacheCreation int `json:"cacheCreation,omitempty"`
-	CacheRead     int `json:"cacheRead,omitempty"`
-	Output        int `json:"output,omitempty"`
+	Input           int `json:"input,omitempty"`
+	CacheCreation   int `json:"cacheCreation,omitempty"`
+	CacheCreation5m int `json:"cacheCreation5m,omitempty"`
+	CacheCreation1h int `json:"cacheCreation1h,omitempty"`
+	CacheRead       int `json:"cacheRead,omitempty"`
+	Output          int `json:"output,omitempty"`
 }
 
 func tokenUsageFromCLI(u claudecli.TokenUsage) *hookTokenUsage {
@@ -24,10 +26,11 @@ func tokenUsageFromCLI(u claudecli.TokenUsage) *hookTokenUsage {
 		return nil
 	}
 	return &hookTokenUsage{
-		Input:         u.InputTokens,
-		CacheCreation: u.CacheCreationInputTokens,
-		CacheRead:     u.CacheReadInputTokens,
-		Output:        u.OutputTokens,
+		Input:           u.InputTokens,
+		CacheCreation5m: u.CacheCreation5m(),
+		CacheCreation1h: u.CacheCreation1h(),
+		CacheRead:       u.CacheReadInputTokens,
+		Output:          u.OutputTokens,
 	}
 }
 
@@ -39,7 +42,8 @@ func addTokenUsage(dst **hookTokenUsage, u claudecli.TokenUsage) {
 		*dst = &hookTokenUsage{}
 	}
 	(*dst).Input += u.InputTokens
-	(*dst).CacheCreation += u.CacheCreationInputTokens
+	(*dst).CacheCreation5m += u.CacheCreation5m()
+	(*dst).CacheCreation1h += u.CacheCreation1h()
 	(*dst).CacheRead += u.CacheReadInputTokens
 	(*dst).Output += u.OutputTokens
 }

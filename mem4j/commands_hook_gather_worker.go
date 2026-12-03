@@ -76,6 +76,7 @@ func runGatherWorker(
 			logWorkerError(entry, stderr, err)
 			return
 		}
+		appendGatherRerunLog(job, "set")
 		entry.Queued = true
 		entry.Status = "skipped"
 		entry.Reason = "queued"
@@ -92,6 +93,7 @@ func runGatherWorker(
 			if !consumeGatherRerunMark(job.StatePath) {
 				break
 			}
+			appendGatherRerunLog(job, "consumed")
 		}
 		unlock()
 		if !hasGatherRerunMark(job.StatePath) {
@@ -109,5 +111,15 @@ func runGatherWorker(
 			unlock()
 			return
 		}
+		appendGatherRerunLog(job, "consumed")
 	}
+}
+
+func appendGatherRerunLog(job gatherJob, status string) {
+	appendHookLog(job.LogPath, job.SessionID, hookLogEntry{
+		Event:   "claude-gather-rerun",
+		Turn:    job.TurnIndex,
+		Status:  status,
+		Trigger: job.Trigger,
+	})
 }

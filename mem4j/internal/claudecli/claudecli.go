@@ -21,16 +21,37 @@ const (
 	JudgeSchema             = `{"type":"object","properties":{"keep":{"type":"array","items":{"type":"integer"}},"rewrite":{"type":"boolean"}},"required":["keep","rewrite"],"additionalProperties":false}`
 )
 
+type CacheCreationUsage struct {
+	Ephemeral5mInputTokens int `json:"ephemeral_5m_input_tokens,omitempty"`
+	Ephemeral1hInputTokens int `json:"ephemeral_1h_input_tokens,omitempty"`
+}
+
 type TokenUsage struct {
-	InputTokens              int `json:"input_tokens,omitempty"`
-	CacheCreationInputTokens int `json:"cache_creation_input_tokens,omitempty"`
-	CacheReadInputTokens     int `json:"cache_read_input_tokens,omitempty"`
-	OutputTokens             int `json:"output_tokens,omitempty"`
+	InputTokens              int                 `json:"input_tokens,omitempty"`
+	CacheCreationInputTokens int                 `json:"cache_creation_input_tokens,omitempty"`
+	CacheCreation            *CacheCreationUsage `json:"cache_creation,omitempty"`
+	CacheReadInputTokens     int                 `json:"cache_read_input_tokens,omitempty"`
+	OutputTokens             int                 `json:"output_tokens,omitempty"`
 }
 
 func (u TokenUsage) IsZero() bool {
 	return u.InputTokens == 0 && u.CacheCreationInputTokens == 0 &&
+		u.CacheCreation5m() == 0 && u.CacheCreation1h() == 0 &&
 		u.CacheReadInputTokens == 0 && u.OutputTokens == 0
+}
+
+func (u TokenUsage) CacheCreation5m() int {
+	if u.CacheCreation != nil {
+		return u.CacheCreation.Ephemeral5mInputTokens
+	}
+	return 0
+}
+
+func (u TokenUsage) CacheCreation1h() int {
+	if u.CacheCreation != nil && (u.CacheCreation.Ephemeral5mInputTokens > 0 || u.CacheCreation.Ephemeral1hInputTokens > 0) {
+		return u.CacheCreation.Ephemeral1hInputTokens
+	}
+	return u.CacheCreationInputTokens
 }
 
 type CallMetrics struct {

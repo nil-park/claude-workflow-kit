@@ -31,9 +31,10 @@ func TestGatherWorkerQueuesWhenLockedAndConsumesRerunMark(t *testing.T) {
 	}
 	cfgPath := filepath.Join(dir, "config.json")
 	_ = os.WriteFile(cfgPath, []byte(`{"forkWorkers":true}`), 0o600)
+	logPath := filepath.Join(dir, "hook.log")
 	var entry hookLogEntry
 	var stderr bytes.Buffer
-	job := gatherJob{Trigger: "session-end", SessionID: "sess-q", StatePath: statePath, TurnIndex: 3, ModelAlias: "opus", ConfigPath: cfgPath, TurnsDir: turnsDir}
+	job := gatherJob{Trigger: "session-end", SessionID: "sess-q", StatePath: statePath, TurnIndex: 3, ModelAlias: "opus", ConfigPath: cfgPath, TurnsDir: turnsDir, LogPath: logPath}
 	noopGather := func(context.Context, string, string, []claudecli.GatherTurnInput) (claudecli.GatherReport, claudecli.CallMetrics, error) {
 		t.Fatal("gather should not run while locked")
 		return claudecli.GatherReport{}, claudecli.CallMetrics{}, nil
@@ -54,7 +55,13 @@ func TestGatherWorkerQueuesWhenLockedAndConsumesRerunMark(t *testing.T) {
 			_ = appendTurnRecord(turnsPath, turnRecord{Turn: 2, Prompt: "second"})
 			_ = setGatherRerunMark(statePath)
 			return claudecli.GatherReport{Changes: []string{"saved turn"}, Usage: []claudecli.TurnUsage{{Turn: turns[0].Turn, UsedKeys: []string{}}}}, claudecli.CallMetrics{
-				Tokens:  claudecli.TokenUsage{InputTokens: 10, CacheCreationInputTokens: 50, CacheReadInputTokens: 400, OutputTokens: 30},
+				Tokens: claudecli.TokenUsage{
+					InputTokens:              10,
+					CacheCreationInputTokens: 50,
+					CacheCreation:            &claudecli.CacheCreationUsage{Ephemeral5mInputTokens: 20, Ephemeral1hInputTokens: 30},
+					CacheReadInputTokens:     400,
+					OutputTokens:             30,
+				},
 				CostUSD: 0.99,
 			}, nil
 		}
@@ -68,9 +75,27 @@ func TestGatherWorkerQueuesWhenLockedAndConsumesRerunMark(t *testing.T) {
 	if calls != 2 || entry2.TurnRange != "1..2" || entry2.ChangeCount != 2 {
 		t.Fatalf("expected 2 passes covering 1..2, got calls=%d entry=%+v", calls, entry2)
 	}
-	wantTokens := hookTokenUsage{Input: 25, CacheCreation: 75, CacheRead: 1000, Output: 75}
+	wantTokens := hookTokenUsage{Input: 25, CacheCreation5m: 20, CacheCreation1h: 55, CacheRead: 1000, Output: 75}
 	if entry2.Turn != 3 || entry2.GatherModel != "opus" || entry2.GatherTokens == nil || *entry2.GatherTokens != wantTokens {
 		t.Fatalf("expected turn=3, model, and summed GatherTokens %+v, got %+v", wantTokens, entry2)
+	}
+	sessionLogPath, _, err := resolveHookLogPath(logPath, "sess-q")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawLog, err := os.ReadFile(sessionLogPath)
+	if err != nil {
+		t.Fatalf("read rerun log: %v", err)
+	}
+	var statuses []string
+	for _, line := range strings.Split(strings.TrimSpace(string(rawLog)), "\n") {
+		var le hookLogEntry
+		if json.Unmarshal([]byte(line), &le) == nil && le.Event == "claude-gather-rerun" {
+			statuses = append(statuses, le.Status)
+		}
+	}
+	if len(statuses) != 2 || statuses[0] != "set" || statuses[1] != "consumed" {
+		t.Fatalf("expected rerun log statuses [set consumed], got %v", statuses)
 	}
 }
 
