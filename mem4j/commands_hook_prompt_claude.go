@@ -138,8 +138,7 @@ func shouldStartRewriteWorker(cfg hookConfig, judgeRewrite bool) bool {
 }
 
 func launchRewriteWorker(opts hookOptions, in promptHookInput, statePath string, st sessionState, activeScopes []string, entry *hookLogEntry, stderr io.Writer) {
-	mainModel := resolveMainModelAlias(in.transcriptPath, st.Model)
-	if mainModel == "" || in.sessionID == "" || statePath == "" {
+	if in.sessionID == "" || statePath == "" {
 		return
 	}
 	jobPath := rewriteJobPathForState(statePath, st.Turn.Index)
@@ -149,7 +148,6 @@ func launchRewriteWorker(opts hookOptions, in promptHookInput, statePath string,
 		TranscriptPath: in.transcriptPath,
 		Prompt:         in.prompt,
 		TurnIndex:      st.Turn.Index,
-		MainModel:      mainModel,
 		ActiveScopes:   activeScopes,
 		LogPath:        opts.logPath,
 		StateDir:       opts.stateDir,

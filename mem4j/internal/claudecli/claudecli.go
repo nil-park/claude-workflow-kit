@@ -15,6 +15,7 @@ const (
 	JudgeTimeout   = 20 * time.Second
 	RewriteTimeout = 90 * time.Second
 	JudgeModel     = "haiku"
+	RewriteModel   = "haiku"
 
 	DisableAllHooksSettings = `{"disableAllHooks":true}`
 	JudgeSchema             = `{"type":"object","properties":{"keep":{"type":"array","items":{"type":"integer"}},"rewrite":{"type":"boolean"}},"required":["keep","rewrite"],"additionalProperties":false}`
@@ -71,12 +72,12 @@ func JudgeArgs() []string {
 	}
 }
 
-func RewriteArgs(sessionID, model string) []string {
+func RewriteArgs(sessionID string) []string {
 	return []string{
 		"-p",
 		"--resume", sessionID,
 		"--fork-session",
-		"--model", model,
+		"--model", RewriteModel,
 		"--no-session-persistence",
 		"--settings", DisableAllHooksSettings,
 		"--tools", "",
@@ -145,16 +146,13 @@ func RunJudge(ctx context.Context, prompt string, activeScopes []string, candida
 	return ParseJudgeOutput(out)
 }
 
-func RunRewrite(ctx context.Context, sessionID, model, prompt string) (string, CallMetrics, error) {
+func RunRewrite(ctx context.Context, sessionID, prompt string) (string, CallMetrics, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return "", CallMetrics{}, errors.New("session ID is required for rewrite worker")
 	}
-	if strings.TrimSpace(model) == "" {
-		return "", CallMetrics{}, errors.New("model is required for rewrite worker")
-	}
 	runCtx, cancel := context.WithTimeout(ctx, RewriteTimeout)
 	defer cancel()
-	out, err := runClaude(runCtx, RewriteArgs(sessionID, model), BuildRewriteInput(prompt))
+	out, err := runClaude(runCtx, RewriteArgs(sessionID), BuildRewriteInput(prompt))
 	if err != nil {
 		return "", CallMetrics{}, err
 	}

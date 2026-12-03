@@ -27,13 +27,13 @@ func TestRewriteArgs(t *testing.T) {
 		"-p",
 		"--resume", "sess-123",
 		"--fork-session",
-		"--model", "claude-opus-5-5",
+		"--model", "haiku",
 		"--no-session-persistence",
 		"--settings", DisableAllHooksSettings,
 		"--tools", "",
 		"--output-format", "json",
 	}
-	if got := RewriteArgs("sess-123", "claude-opus-5-5"); !slices.Equal(got, want) {
+	if got := RewriteArgs("sess-123"); !slices.Equal(got, want) {
 		t.Fatalf("RewriteArgs() =\n  %v\nwant:\n  %v", got, want)
 	}
 }

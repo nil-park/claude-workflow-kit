@@ -85,16 +85,13 @@
     - `--output-format json`과 `--json-schema`로 `keep`(유지할 번호 배열)과 `rewrite`(불리언)를 받는다.
     - 판정이 실패하거나 시간 초과하면 장애 허용 규칙에 따라 후보 전체를 필터 없이 주입하고 재작성하지 않는다.
   - 상태 파일에는 실제로 주입된 키만 기록한다.
-  - `rewrite`가 참이고 메인 모델을 알 수 있으며 `config.json`에 `"forkWorkers": true`가 설정된 경우에만 재작성 워커를 시작한다.
+  - `rewrite`가 참이고 `config.json`에 `"forkWorkers": true`가 설정된 경우에만 재작성 워커를 시작한다.
     - 상태 파일 옆에 작업 파일(`mem4j-rewrite-job-*.json`)을 생성한다.
     - 숨김 서브커맨드 `mem4j hook claude-rewrite-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
     - Windows에서는 `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`으로, 그 외 OS에서는 `Setsid`로 실행한다.
       - `DETACHED_PROCESS`는 콘솔이 없어 자식 콘솔 프로세스마다 콘솔 창이 화면에 열리므로 사용하지 않는다.
     - 표준 입출력은 연결하지 않으며 로그는 세션별 로그 파일에 기록한다.
-    - 메인 모델 ID는 트랜스크립트의 마지막 비-사이드체인 `assistant` 항목에서 우선 읽고, 없으면 상태 파일의 `model`로 폴백한다.
-    - 모든 `claude -p` 분기 호출에는 버전이 붙은 ID 대신 계열 별칭(`fable`, `opus`, `sonnet`, `haiku`)을 넘긴다.
-      - 계열을 알 수 없으면 분기 워커를 시작하지 않는다.
-  - 재작성 워커는 시작 시 작업 파일을 삭제하고 메인 세션을 `<모델 별칭>`으로 분기(타임아웃 90초)해 질의를 재작성한다.
+  - 재작성 워커는 시작 시 작업 파일을 삭제하고 메인 세션을 `haiku` 모델로 분기(타임아웃 90초)해 질의를 재작성한다.
     - 훅 실행 시점에 현재 프롬프트가 트랜스크립트에 아직 없을 수 있으므로, 역할 지침과 현재 프롬프트 원문을 첫 사용자 메시지로 전달한다.
     - 재작성 질의로 회상한 뒤 이미 주입된 키를 제외하고, 새 `Statement`·`Event` 후보를 판정 모델로 다시 선별한다(`rewrite` 필드는 무시한다).
     - 남는 항목이 있으면 상태 파일 옆 `mem4j-async-recall.json`에 임시 파일 작성 뒤 이름 바꾸기로 저장한다.
@@ -113,6 +110,8 @@
 - Claude Code 갈무리 워커와 갈무리 선별 모델
   - `claude-stop`만 턴 기록을 저장하고, `claude-pre-compact`와 `claude-session-end`는 턴을 기록하지 않고 워커만 시작한다.
   - 메인 모델 계열이 `opus` 또는 `fable`일 때에만 작업 파일(`mem4j-gather-job-<트리거>-*.json`)을 생성한다.
+    - 메인 모델 ID는 트랜스크립트의 마지막 비-사이드체인 `assistant` 항목에서 우선 읽고, 없으면 상태 파일의 `model`로 폴백한다.
+    - 갈무리 워커의 `claude -p` 분기 호출에는 버전이 붙은 ID 대신 계열 별칭(`opus` 또는 `fable`)을 넘긴다.
     - 숨김 서브커맨드 `mem4j hook claude-gather-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
     - `SessionEnd` 훅은 실행 예산이 1.5초이므로 작업 파일 생성과 프로세스 시작만 수행하고 반환한다.
   - `Stop` 트리거의 갈무리 선별 모델은 분리된 워커 안에서 `claude -p --model haiku`(20초 타임아웃)로 실행한다.
