@@ -149,7 +149,9 @@ func (b *viewStateBuilder) ingestTranscriptLine(line string) bool {
 			return false
 		}
 		trimmed := strings.TrimLeft(text, " \t\r\n")
-		if strings.HasPrefix(trimmed, "<local-command-") || strings.HasPrefix(trimmed, "<command-name>") {
+		if strings.HasPrefix(trimmed, "<local-command-") ||
+			strings.HasPrefix(trimmed, "<command-name>") ||
+			strings.HasPrefix(trimmed, "[Request interrupted by user") {
 			return false
 		}
 		if raw.IsMeta && !strings.Contains(text, "<cross-session-message") {
@@ -226,8 +228,11 @@ func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
 	case "claude-user-prompt":
 		b.ingestUserPromptHook(e)
 	case "claude-post-tool-use":
-		b.ingestPostToolUseHook(e)
+		return b.ingestPostToolUseHook(e)
 	case "claude-stop":
+		if e.Status == "ok" || e.Status == "skipped" {
+			return false
+		}
 		b.addItem(viewItem{
 			Turn:       e.Turn,
 			Timestamp:  e.Timestamp,
@@ -384,24 +389,33 @@ func (b *viewStateBuilder) ingestUserPromptHook(e hookLogEntry) {
 	}
 }
 
-func (b *viewStateBuilder) ingestPostToolUseHook(e hookLogEntry) {
-	msg := fmt.Sprintf("PostToolUse hook %s", e.Status)
-	if e.Reason != "" {
-		msg += fmt.Sprintf(" (%s)", e.Reason)
+func (b *viewStateBuilder) ingestPostToolUseHook(e hookLogEntry) bool {
+	added := false
+	keys := injectedKeysForHook("PostToolUse", e)
+	if (e.Status != "ok" && e.Status != "skipped") || len(keys) > 0 || len(e.DroppedKeys) > 0 {
+		prefix := "PostToolUse"
+		if toolName := strings.TrimSpace(e.ToolName); toolName != "" {
+			prefix += " " + toolName
+		}
+		msg := fmt.Sprintf("%s hook %s", prefix, e.Status)
+		if e.Reason != "" {
+			msg += fmt.Sprintf(" (%s)", e.Reason)
+		}
+		if len(e.DroppedKeys) > 0 {
+			msg = appendKeyLists(msg, formatLabeledKeys("duplicate", e.DroppedKeys))
+		}
+		b.addItem(viewItem{
+			Turn:       e.Turn,
+			Timestamp:  e.Timestamp,
+			Badge:      "hook",
+			Mode:       "sync",
+			Event:      "claude-post-tool-use",
+			Message:    msg,
+			DurationMs: e.DurationMs,
+		})
+		added = true
 	}
-	if len(e.DroppedKeys) > 0 {
-		msg = appendKeyLists(msg, formatLabeledKeys("duplicate", e.DroppedKeys))
-	}
-	b.addItem(viewItem{
-		Turn:       e.Turn,
-		Timestamp:  e.Timestamp,
-		Badge:      "hook",
-		Mode:       "sync",
-		Event:      "claude-post-tool-use",
-		Message:    msg,
-		DurationMs: e.DurationMs,
-	})
-	if keys := injectedKeysForHook("PostToolUse", e); len(keys) > 0 {
+	if len(keys) > 0 {
 		b.addItem(viewItem{
 			Turn:      e.Turn,
 			Timestamp: e.Timestamp,
@@ -411,7 +425,9 @@ func (b *viewStateBuilder) ingestPostToolUseHook(e hookLogEntry) {
 			HookEvent: "PostToolUse",
 			Message:   formatKeyInjectMessage("PostToolUse", keys),
 		})
+		added = true
 	}
+	return added
 }
 
 func (b *viewStateBuilder) ingestRewriteWorkerLog(e hookLogEntry) {

@@ -399,7 +399,7 @@ func TestViewJudgeAndHookDroppedKeyMessages(t *testing.T) {
 		`{"ts":"2026-12-03T12:00:02Z","event":"claude-user-prompt","turn":2,"status":"ok","judgeCandidates":["statement:k"],"judgeKept":["statement:k"],"judgeModel":"haiku","judgeMs":500,"durationMs":550}`,
 		// Turn 3: judge did not run, but droppedKeys is non-empty -> duplicate list on UserPromptSubmit hook row.
 		`{"ts":"2026-12-03T12:00:03Z","event":"claude-user-prompt","turn":3,"status":"ok","matchedKeys":["reminder:dup"],"droppedKeys":["reminder:dup"],"durationMs":20}`,
-		// Turn 4: PostToolUse with duplicates + two PostToolUse without duplicates (the two without should collapse).
+		// Turn 4: PostToolUse with duplicates + two inactive PostToolUse ok rows (the inactive ones are hidden).
 		`{"ts":"2026-12-03T12:00:04Z","event":"claude-post-tool-use","turn":4,"status":"ok","matchedKeys":["statement:x","event:dup"],"droppedKeys":["event:dup"],"durationMs":15}`,
 		`{"ts":"2026-12-03T12:00:05Z","event":"claude-post-tool-use","turn":4,"status":"ok","durationMs":10}`,
 		`{"ts":"2026-12-03T12:00:06Z","event":"claude-post-tool-use","turn":4,"status":"ok","durationMs":20}`,
@@ -447,20 +447,187 @@ func TestViewJudgeAndHookDroppedKeyMessages(t *testing.T) {
 	}
 
 	t4Post := findEvent(4, "claude-post-tool-use")
-	if len(t4Post) != 2 {
-		t.Fatalf("turn 4 post-tool-use rows = %d, want 2 (1 collapsed + 1 with duplicate): %+v", len(t4Post), t4Post)
-	}
-	var foundCollapsed, foundDup bool
-	for _, it := range t4Post {
-		if it.Message == "PostToolUse hook ok" && it.Count == 2 {
-			foundCollapsed = true
-		}
-		if it.Message == "PostToolUse hook ok; duplicate [event:dup]" && it.Count == 1 {
-			foundDup = true
-		}
-	}
-	if !foundCollapsed || !foundDup {
+	if len(t4Post) != 1 || t4Post[0].Message != "PostToolUse hook ok; duplicate [event:dup]" || t4Post[0].Count != 1 {
 		t.Fatalf("turn 4 post-tool-use unexpected: %+v", t4Post)
+	}
+}
+
+func TestViewMergeMainItems(t *testing.T) {
+	b := newViewStateBuilder()
+
+	trLines := []string{
+		`{"type":"user","timestamp":"2026-12-03T12:00:00Z","cwd":"C:\\Git\\repo","message":{"content":"turn 1"}}`,
+		`{"type":"assistant","timestamp":"2026-12-03T12:00:05Z","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":2000,"ephemeral_1h_input_tokens":0},"cache_read_input_tokens":5000,"output_tokens":200}}}`,
+		`{"type":"assistant","timestamp":"2026-12-03T12:00:10Z","message":{"id":"m2","model":"claude-opus-5-5","usage":{"input_tokens":500,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":1000},"cache_read_input_tokens":5000,"output_tokens":300}}}`,
+		`{"type":"user","timestamp":"2026-12-03T12:01:00Z","message":{"content":"turn 2"}}`,
+		`{"type":"assistant","timestamp":"2026-12-03T12:01:05Z","message":{"id":"m3","model":"claude-opus-5-5","usage":{"input_tokens":1000,"output_tokens":100}}}`,
+		`{"type":"assistant","timestamp":"2026-12-03T12:01:08Z","message":{"id":"m4","model":"custom-unknown","usage":{"input_tokens":200,"output_tokens":50}}}`,
+		`{"type":"user","timestamp":"2026-12-03T12:02:00Z","message":{"content":"turn 3"}}`,
+	}
+	for _, line := range trLines {
+		b.ingestTranscriptLine(line)
+	}
+	// Add a hook row after the last main item in turn 1, and one in turn 3 (no main items).
+	b.ingestHookLogLine(`{"ts":"2026-12-03T12:00:20Z","event":"claude-gather-worker","turn":1,"status":"ok","trigger":"pre-compact","durationMs":100}`)
+	b.ingestHookLogLine(`{"ts":"2026-12-03T12:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","durationMs":10}`)
+	b.ingestHookLogLine(`{"ts":"2026-12-03T12:02:01Z","event":"claude-user-prompt","turn":3,"status":"ok","durationMs":10}`)
+
+	snap := buildSnapshot(b, "sess-merge", "")
+	byTurn := make(map[int][]viewItem)
+	for _, g := range snap.Turns {
+		byTurn[g.Turn] = g.Items
+	}
+
+	// Turn 1: two main items merged into one first item; later gather-worker follows it.
+	t1 := byTurn[1]
+	if len(t1) != 3 {
+		t.Fatalf("turn 1 items = %d, want 3: %+v", len(t1), t1)
+	}
+	m := t1[0]
+	wantTok := viewTokens{Input: 1500, CacheWrite5m: 2000, CacheWrite1h: 1000, CacheRead: 10000, Output: 500}
+	if m.Category != "main" || m.Badge != "main" || m.Mode != "sync" || m.Event != "assistant" {
+		t.Fatalf("merged main metadata unexpected: %+v", m)
+	}
+	if m.Timestamp != "2026-12-03T12:00:10Z" {
+		t.Fatalf("merged main timestamp = %q, want 2026-12-03T12:00:10Z", m.Timestamp)
+	}
+	if m.Tokens == nil || *m.Tokens != wantTok {
+		t.Fatalf("merged main tokens = %+v, want %+v", m.Tokens, wantTok)
+	}
+	if m.Message != formatTokenSummary(wantTok) {
+		t.Fatalf("merged main message = %q, want %q", m.Message, formatTokenSummary(wantTok))
+	}
+	// m1: (1000*4 + 2000*5 + 5000*0.2 + 200*20) / 1e6 = 0.019
+	// m2: (500*4 + 1000*8 + 5000*0.2 + 300*20) / 1e6 = 0.017
+	assertApproxUSD(t, "turn 1 merged main", m.CostUSD, 0.036)
+	if t1[1].Event != "claude-gather-worker" || t1[2].Event != "claude-user-prompt" {
+		t.Fatalf("turn 1 non-main order unexpected: %+v", t1[1:])
+	}
+
+	// Turn 2: unknown model on second main item clears merged cost.
+	t2 := byTurn[2]
+	if len(t2) != 1 || t2[0].Category != "main" {
+		t.Fatalf("turn 2 items unexpected: %+v", t2)
+	}
+	if t2[0].Tokens == nil || t2[0].Tokens.Input != 1200 || t2[0].Tokens.Output != 150 {
+		t.Fatalf("turn 2 merged tokens = %+v, want input=1200 output=150", t2[0].Tokens)
+	}
+	if t2[0].CostUSD != nil {
+		t.Fatalf("turn 2 merged cost = %v, want nil", *t2[0].CostUSD)
+	}
+
+	// Turn 3: no main items -> unchanged.
+	t3 := byTurn[3]
+	if len(t3) != 1 || t3[0].Event != "claude-user-prompt" {
+		t.Fatalf("turn 3 items unexpected: %+v", t3)
+	}
+
+	// Summary still aggregates all unmerged main items (turn 1 + turn 2).
+	mainSummary := snap.Summary.Rows[0]
+	if mainSummary.Category != "main" || mainSummary.Tokens.Input != 2700 || mainSummary.Tokens.Output != 650 || mainSummary.CostUSD != nil {
+		t.Fatalf("summary main row unexpected: %+v", mainSummary)
+	}
+}
+
+func TestViewHideInactiveHookRows(t *testing.T) {
+	b := newViewStateBuilder()
+
+	logLines := []string{
+		// Turn 1: inactive PostToolUse (ok without keys, skipped no_identifiers) and Stop (ok, skipped) -> all hidden.
+		`{"ts":"2026-12-03T12:00:01Z","event":"claude-post-tool-use","turn":1,"status":"ok","durationMs":5}`,
+		`{"ts":"2026-12-03T12:00:02Z","event":"claude-post-tool-use","turn":1,"status":"skipped","reason":"no_identifiers","durationMs":1}`,
+		`{"ts":"2026-12-03T12:00:03Z","event":"claude-stop","turn":1,"status":"ok","durationMs":4}`,
+		`{"ts":"2026-12-03T12:00:04Z","event":"claude-stop","turn":1,"status":"skipped","reason":"memory_disabled","durationMs":1}`,
+		// Turn 2: PostToolUse ok with toolName and duplicate keys only -> hook row kept with tool name, no inject row.
+		`{"ts":"2026-12-03T12:01:01Z","event":"claude-post-tool-use","turn":2,"status":"ok","toolName":"Write","matchedKeys":["statement:dup"],"droppedKeys":["statement:dup"],"durationMs":8}`,
+		// Turn 3: PostToolUse ok without toolName and with injected keys -> old hook message kept + inject row.
+		`{"ts":"2026-12-03T12:02:01Z","event":"claude-post-tool-use","turn":3,"status":"ok","matchedKeys":["statement:new"],"durationMs":9}`,
+		// Turn 4: PostToolUse (with toolName) and Stop with status error -> both rows kept.
+		`{"ts":"2026-12-03T12:03:01Z","event":"claude-post-tool-use","turn":4,"status":"error","reason":"decode","toolName":"Bash","durationMs":2}`,
+		`{"ts":"2026-12-03T12:03:02Z","event":"claude-stop","turn":4,"status":"error","reason":"write_failed","durationMs":3}`,
+	}
+	for _, line := range logLines {
+		b.ingestHookLogLine(line)
+	}
+
+	snap := buildSnapshot(b, "sess-hide", "")
+	byTurn := make(map[int][]viewItem)
+	for _, g := range snap.Turns {
+		byTurn[g.Turn] = g.Items
+	}
+
+	if len(byTurn[1]) != 0 {
+		t.Fatalf("turn 1 should have no rows, got %+v", byTurn[1])
+	}
+	if len(byTurn[2]) != 1 || byTurn[2][0].Event != "claude-post-tool-use" || byTurn[2][0].Message != "PostToolUse Write hook ok; duplicate [statement:dup]" {
+		t.Fatalf("turn 2 unexpected: %+v", byTurn[2])
+	}
+	if len(byTurn[3]) != 2 {
+		t.Fatalf("turn 3 len = %d, want 2 (hook + inject): %+v", len(byTurn[3]), byTurn[3])
+	}
+	var t3Hook, t3Inject bool
+	for _, it := range byTurn[3] {
+		if it.Event == "claude-post-tool-use" && it.Message == "PostToolUse hook ok" {
+			t3Hook = true
+		}
+		if it.Badge == "inject" && it.Message == "PostToolUse injected [statement:new]" {
+			t3Inject = true
+		}
+	}
+	if !t3Hook || !t3Inject {
+		t.Fatalf("turn 3 missing expected rows: %+v", byTurn[3])
+	}
+	if len(byTurn[4]) != 2 {
+		t.Fatalf("turn 4 len = %d, want 2 (error rows): %+v", len(byTurn[4]), byTurn[4])
+	}
+	var t4Post, t4Stop bool
+	for _, it := range byTurn[4] {
+		if it.Event == "claude-post-tool-use" && it.Message == "PostToolUse Bash hook error (decode)" {
+			t4Post = true
+		}
+		if it.Event == "claude-stop" && strings.Contains(it.Message, "error") {
+			t4Stop = true
+		}
+	}
+	if !t4Post || !t4Stop {
+		t.Fatalf("turn 4 missing error rows: %+v", byTurn[4])
+	}
+}
+
+func TestViewSkipsInterruptedPromptLines(t *testing.T) {
+	b := newViewStateBuilder()
+
+	trLines := []string{
+		`{"type":"user","timestamp":"2026-12-03T12:00:00Z","cwd":"C:\\Git\\repo","message":{"content":"first prompt"}}`,
+		`{"type":"user","timestamp":"2026-12-03T12:00:10Z","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}`,
+		`{"type":"user","timestamp":"2026-12-03T12:00:20Z","message":{"content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}`,
+		`{"type":"user","timestamp":"2026-12-03T12:01:00Z","message":{"content":"second prompt"}}`,
+	}
+	for _, line := range trLines {
+		b.ingestTranscriptLine(line)
+	}
+	b.ingestHookLogLine(`{"ts":"2026-12-03T12:01:01Z","event":"claude-user-prompt","turn":2,"status":"ok","durationMs":15}`)
+
+	if len(b.prompts) != 2 {
+		t.Fatalf("prompts = %d, want 2: %+v", len(b.prompts), b.prompts)
+	}
+	if b.prompts[1].Turn != 2 || b.prompts[1].Text != "second prompt" {
+		t.Fatalf("second prompt = %+v, want turn=2 text=second prompt", b.prompts[1])
+	}
+
+	snap := buildSnapshot(b, "sess-interrupt", "")
+	var turn2 *viewTurnGroup
+	for i := range snap.Turns {
+		if snap.Turns[i].Turn == 2 {
+			turn2 = &snap.Turns[i]
+			break
+		}
+	}
+	if turn2 == nil || turn2.Text != "second prompt" {
+		t.Fatalf("turn 2 group unexpected: %+v", turn2)
+	}
+	if len(turn2.Items) != 1 || turn2.Items[0].Event != "claude-user-prompt" {
+		t.Fatalf("turn 2 items = %+v, want claude-user-prompt row", turn2.Items)
 	}
 }
 

@@ -37,6 +37,59 @@ type viewSnapshot struct {
 	Turns          []viewTurnGroup `json:"turns"`
 }
 
+// mergeMainItems combines all Category=="main" items in a turn into one item
+// placed first, preserving the order of all other items.
+func mergeMainItems(items []viewItem) []viewItem {
+	var merged viewItem
+	var sumTokens viewTokens
+	var sumCost float64
+	foundMain := false
+	hasCost := false
+	unknownCost := false
+	rest := make([]viewItem, 0, len(items))
+
+	for _, it := range items {
+		if it.Category != "main" {
+			rest = append(rest, it)
+			continue
+		}
+		if !foundMain {
+			merged = it
+			merged.Count = 1
+			foundMain = true
+		} else if it.Timestamp > merged.Timestamp {
+			merged.Timestamp = it.Timestamp
+		}
+		if it.Tokens != nil {
+			sumTokens.add(*it.Tokens)
+		}
+		if it.CostUSD != nil {
+			sumCost += *it.CostUSD
+			hasCost = true
+		} else if it.Tokens != nil && !it.Tokens.isZero() {
+			unknownCost = true
+		}
+	}
+	if !foundMain {
+		return items
+	}
+
+	tok := sumTokens
+	merged.Tokens = &tok
+	merged.Message = formatTokenSummary(sumTokens)
+	if hasCost && !unknownCost {
+		c := sumCost
+		merged.CostUSD = &c
+	} else {
+		merged.CostUSD = nil
+	}
+
+	out := make([]viewItem, 0, 1+len(rest))
+	out = append(out, merged)
+	out = append(out, rest...)
+	return out
+}
+
 // collapsePostToolUse merges consecutive claude-post-tool-use entries with the
 // same message into a single row with Count and mean DurationMs.
 func collapsePostToolUse(items []viewItem) []viewItem {
@@ -218,7 +271,8 @@ func buildSnapshot(b *viewStateBuilder, sessionID, newerSessionID string) viewSn
 			}
 			return 0
 		})
-		collapsed := collapsePostToolUse(sorted)
+		merged := mergeMainItems(sorted)
+		collapsed := collapsePostToolUse(merged)
 		group := viewTurnGroup{
 			Turn:  t,
 			Items: collapsed,

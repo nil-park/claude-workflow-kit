@@ -173,4 +173,28 @@ func TestStopHookWritesTurnRecordAndPostToolUseBehavior(t *testing.T) {
 	if !slices.Contains(st.Turn.Identifiers, "hook_notify.go") || !slices.Contains(st.Turn.Identifiers, "mem4j/hook_notify.go") {
 		t.Fatalf("expected identifiers recorded in turn state, got %v", st.Turn.Identifiers)
 	}
+
+	sessionLogPath, _, err := resolveHookLogPath(logPath, "sess-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logBytes, err := os.ReadFile(sessionLogPath)
+	if err != nil {
+		t.Fatalf("read session hook log: %v", err)
+	}
+	var postEntries []hookLogEntry
+	for _, line := range bytes.Split(bytes.TrimSpace(logBytes), []byte("\n")) {
+		var entry hookLogEntry
+		if err := json.Unmarshal(line, &entry); err != nil {
+			t.Fatalf("unmarshal hook log line: %v", err)
+		}
+		if entry.Event == "claude-post-tool-use" {
+			postEntries = append(postEntries, entry)
+		}
+	}
+	if len(postEntries) != 2 ||
+		postEntries[0].ToolName != "Bash" || postEntries[0].Status != "skipped" ||
+		postEntries[1].ToolName != "Read" || postEntries[1].Status != "ok" {
+		t.Fatalf("unexpected post-tool-use log entries: %+v", postEntries)
+	}
 }

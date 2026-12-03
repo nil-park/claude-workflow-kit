@@ -54,6 +54,7 @@ type hookLogEntry struct {
 	Turn            int             `json:"turn,omitempty"`
 	Status          string          `json:"status"`
 	Reason          string          `json:"reason,omitempty"`
+	ToolName        string          `json:"toolName,omitempty"`
 	ActiveScopes    []string        `json:"activeScopes,omitempty"`
 	MatchedKeys     []string        `json:"matchedKeys,omitempty"`
 	DroppedKeys     []string        `json:"droppedKeys,omitempty"`
