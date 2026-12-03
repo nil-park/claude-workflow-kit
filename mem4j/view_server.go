@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -145,6 +146,7 @@ func (s *viewServer) handler() http.Handler {
 	fileServer := http.FileServer(http.FS(assets))
 
 	mux.HandleFunc("/api/state", s.handleState)
+	mux.HandleFunc("/api/inject/", s.handleInject)
 	mux.HandleFunc("/events", s.handleEvents)
 	mux.Handle("/", fileServer)
 	return mux
@@ -154,6 +156,28 @@ func (s *viewServer) handleState(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(s.currentPayload())
+}
+
+func (s *viewServer) handleInject(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/api/inject/")
+	if id == "" || strings.Contains(id, "/") {
+		http.NotFound(w, r)
+		return
+	}
+	s.mu.RLock()
+	body, ok := s.builder.injectBody(id)
+	s.mu.RUnlock()
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte(body))
 }
 
 func (s *viewServer) handleEvents(w http.ResponseWriter, r *http.Request) {

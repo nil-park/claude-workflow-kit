@@ -190,6 +190,130 @@ func TestCollapsePostToolUse(t *testing.T) {
 	}
 }
 
+func TestViewInjectAttachmentParsingAndLinking(t *testing.T) {
+	b := newViewStateBuilder()
+
+	trLines := []string{
+		`{"type":"attachment","uuid":"att-start","timestamp":"2026-12-03T12:00:00.000Z","attachment":{"type":"hook_additional_context","hookEvent":"SessionStart","content":["session line 1","session line 2"]}}`,
+		`{"type":"attachment","uuid":"att-other","timestamp":"2026-12-03T12:00:00.100Z","attachment":{"type":"other_type","hookEvent":"SessionStart","content":["ignored"]}}`,
+		`{"type":"user","timestamp":"2026-12-03T12:00:01.000Z","cwd":"C:\\Git\\repo","message":{"content":"first prompt"}}`,
+		`{"type":"attachment","uuid":"att-up-1","timestamp":"2026-12-03T12:00:01.200Z","attachment":{"type":"hook_additional_context","hookEvent":"UserPromptSubmit","content":["recalled 한글"]}}`,
+		`{"type":"attachment","uuid":"att-pt-far","timestamp":"2026-12-03T12:00:05.000Z","attachment":{"type":"hook_additional_context","hookEvent":"PostToolUse","content":["earlier post-tool"]}}`,
+		`{"type":"attachment","uuid":"att-pt-near","timestamp":"2026-12-03T12:00:10.000Z","attachment":{"type":"hook_additional_context","hookEvent":"PostToolUse","content":["nearer post-tool"]}}`,
+		`{"type":"attachment","uuid":"att-stop","timestamp":"2026-12-03T12:00:20.000Z","attachment":{"type":"hook_additional_context","hookEvent":"Stop","content":["stop hook body"]}}`,
+	}
+	for _, line := range trLines {
+		b.ingestTranscriptLine(line)
+	}
+
+	if len(b.attachments) != 5 {
+		t.Fatalf("attachments = %d, want 5: %+v", len(b.attachments), b.attachments)
+	}
+	startBody, ok := b.injectBody("att-start")
+	if b.attachments[0].Turn != 0 || !ok || startBody != "session line 1\nsession line 2" {
+		t.Fatalf("unexpected SessionStart attachment: att=%+v ok=%v body=%q", b.attachments[0], ok, startBody)
+	}
+	if b.attachments[1].Turn != 1 || b.attachments[1].BodyLen != 11 {
+		t.Fatalf("unexpected UserPromptSubmit attachment: %+v", b.attachments[1])
+	}
+
+	logLines := []string{
+		`{"ts":"2026-12-03T12:00:01.050Z","event":"claude-user-prompt","turn":1,"status":"ok","matchedKeys":["statement:a"],"judgeKept":["statement:a"],"durationMs":50}`,
+		`{"ts":"2026-12-03T12:00:09.900Z","event":"claude-post-tool-use","turn":1,"status":"ok","matchedKeys":["statement:b"],"durationMs":10}`,
+	}
+	for _, line := range logLines {
+		b.ingestHookLogLine(line)
+	}
+
+	snap := buildSnapshot(b, "sess-1", "")
+	rawSnap, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	}
+	for _, body := range []string{"session line 1", "recalled 한글", "nearer post-tool", "stop hook body"} {
+		if strings.Contains(string(rawSnap), body) {
+			t.Fatalf("snapshot JSON must not include inject body %q", body)
+		}
+	}
+
+	byTurn := make(map[int][]viewItem)
+	for _, g := range snap.Turns {
+		byTurn[g.Turn] = g.Items
+	}
+
+	var foundStart, foundLinkedUP, foundLinkedPT, foundUnlinkedPT, foundStop bool
+	for _, it := range byTurn[0] {
+		if it.Badge == "inject" && it.InjectID == "att-start" && it.Message == "SessionStart injected" && it.InjectLen == len("session line 1\nsession line 2") {
+			foundStart = true
+		}
+	}
+	for _, it := range byTurn[1] {
+		switch it.InjectID {
+		case "att-up-1":
+			if it.Message == "UserPromptSubmit injected [statement:a]" && it.InjectLen == 11 {
+				foundLinkedUP = true
+			}
+		case "att-pt-near":
+			if it.Message == "PostToolUse injected [statement:b]" && it.InjectLen == len("nearer post-tool") {
+				foundLinkedPT = true
+			}
+		case "att-pt-far":
+			if it.Message == "PostToolUse injected" && it.InjectLen == len("earlier post-tool") {
+				foundUnlinkedPT = true
+			}
+		case "att-stop":
+			if it.Message == "Stop injected" && it.InjectLen == len("stop hook body") {
+				foundStop = true
+			}
+		}
+	}
+	if !foundStart || !foundLinkedUP || !foundLinkedPT || !foundUnlinkedPT || !foundStop {
+		t.Fatalf("missing expected inject rows: start=%v up=%v ptNear=%v ptFar=%v stop=%v; turns=%+v",
+			foundStart, foundLinkedUP, foundLinkedPT, foundUnlinkedPT, foundStop, snap.Turns)
+	}
+}
+
+func TestViewInjectKeyFiltering(t *testing.T) {
+	b := newViewStateBuilder()
+
+	// Turn 1: UserPromptSubmit with all matches dropped and empty judgeKept -> no inject row.
+	// Turn 2: UserPromptSubmit with mixed matches -> only non-dropped reminders + judgeKept.
+	// Turn 3: PostToolUse with all matches dropped -> no inject row.
+	// Turn 4: PostToolUse with mixed matches -> only non-dropped matches.
+	logLines := []string{
+		`{"ts":"2026-12-03T12:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","matchedKeys":["reminder:dup","statement:s1"],"droppedKeys":["reminder:dup","statement:s1"],"judgeCandidates":["statement:s1"],"durationMs":10}`,
+		`{"ts":"2026-12-03T12:00:02Z","event":"claude-user-prompt","turn":2,"status":"ok","matchedKeys":["reminder:new","reminder:old","statement:s1","event:e1"],"droppedKeys":["reminder:old"],"judgeCandidates":["statement:s1","event:e1"],"judgeKept":["event:e1"],"durationMs":10}`,
+		`{"ts":"2026-12-03T12:00:03Z","event":"claude-post-tool-use","turn":3,"status":"ok","matchedKeys":["statement:dup"],"droppedKeys":["statement:dup"],"durationMs":5}`,
+		`{"ts":"2026-12-03T12:00:04Z","event":"claude-post-tool-use","turn":4,"status":"ok","matchedKeys":["statement:kept","event:dup"],"droppedKeys":["event:dup"],"durationMs":5}`,
+	}
+	for _, line := range logLines {
+		b.ingestHookLogLine(line)
+	}
+
+	snap := buildSnapshot(b, "sess-filter", "")
+	injectByTurn := make(map[int][]viewItem)
+	for _, g := range snap.Turns {
+		for _, it := range g.Items {
+			if it.Badge == "inject" {
+				injectByTurn[g.Turn] = append(injectByTurn[g.Turn], it)
+			}
+		}
+	}
+
+	if len(injectByTurn[1]) != 0 {
+		t.Fatalf("turn 1 should have no inject row, got %+v", injectByTurn[1])
+	}
+	if len(injectByTurn[2]) != 1 || injectByTurn[2][0].Message != "UserPromptSubmit injected [reminder:new, event:e1]" {
+		t.Fatalf("turn 2 inject row = %+v, want UserPromptSubmit injected [reminder:new, event:e1]", injectByTurn[2])
+	}
+	if len(injectByTurn[3]) != 0 {
+		t.Fatalf("turn 3 should have no inject row, got %+v", injectByTurn[3])
+	}
+	if len(injectByTurn[4]) != 1 || injectByTurn[4][0].Message != "PostToolUse injected [statement:kept]" {
+		t.Fatalf("turn 4 inject row = %+v, want PostToolUse injected [statement:kept]", injectByTurn[4])
+	}
+}
+
 func TestLineTailerOffsetsAndPartialLines(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log.jsonl")
 	if err := os.WriteFile(path, []byte("{\"a\":1}\n{\"a\":2"), 0o600); err != nil {
@@ -233,7 +357,10 @@ func TestViewServerEndpointsAndSSE(t *testing.T) {
 	dir := t.TempDir()
 	trPath := filepath.Join(dir, "sess-1.jsonl")
 	logPath := filepath.Join(dir, "sess-1-log.jsonl")
-	_ = os.WriteFile(trPath, []byte(`{"type":"user","timestamp":"2026-12-03T12:00:00Z","cwd":"/repo","message":{"content":"hi"}}`+"\n"), 0o600)
+	_ = os.WriteFile(trPath, []byte(
+		`{"type":"user","timestamp":"2026-12-03T12:00:00Z","cwd":"/repo","message":{"content":"hi"}}`+"\n"+
+			`{"type":"attachment","uuid":"inj-1","timestamp":"2026-12-03T12:00:01Z","attachment":{"type":"hook_additional_context","hookEvent":"UserPromptSubmit","content":["first line","second line"]}}`+"\n",
+	), 0o600)
 	_ = os.WriteFile(logPath, []byte(`{"ts":"2026-12-03T12:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","durationMs":10}`+"\n"), 0o600)
 
 	vs := newViewServer(resolvedViewSession{
@@ -257,6 +384,27 @@ func TestViewServerEndpointsAndSSE(t *testing.T) {
 	var snap viewSnapshot
 	if err := json.Unmarshal(recState.Body.Bytes(), &snap); err != nil || snap.SessionID != "sess-1" || len(snap.Turns) != 1 {
 		t.Fatalf("GET /api/state unexpected: err=%v snap=%+v", err, snap)
+	}
+
+	recInject := httptest.NewRecorder()
+	h.ServeHTTP(recInject, httptest.NewRequest(http.MethodGet, "/api/inject/inj-1", nil))
+	if recInject.Code != http.StatusOK {
+		t.Fatalf("GET /api/inject/inj-1 code = %d, want 200", recInject.Code)
+	}
+	if ct := recInject.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+		t.Fatalf("GET /api/inject/inj-1 content-type = %q, want text/plain", ct)
+	}
+	if cc := recInject.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("GET /api/inject/inj-1 cache-control = %q, want no-store", cc)
+	}
+	if recInject.Body.String() != "first line\nsecond line" {
+		t.Fatalf("GET /api/inject/inj-1 body = %q, want %q", recInject.Body.String(), "first line\nsecond line")
+	}
+
+	recMissing := httptest.NewRecorder()
+	h.ServeHTTP(recMissing, httptest.NewRequest(http.MethodGet, "/api/inject/does-not-exist", nil))
+	if recMissing.Code != http.StatusNotFound {
+		t.Fatalf("GET /api/inject/does-not-exist code = %d, want 404", recMissing.Code)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
