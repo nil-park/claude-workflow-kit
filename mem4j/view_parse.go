@@ -259,7 +259,7 @@ func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
 	case "claude-pre-compact":
 		extra := ""
 		if e.WorkerStarted {
-			extra = "started gather worker"
+			extra = "started distill worker"
 		}
 		b.addItem(viewItem{
 			Turn:       e.Turn,
@@ -273,7 +273,7 @@ func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
 	case "claude-session-end":
 		extra := ""
 		if e.WorkerStarted {
-			extra = "started gather worker"
+			extra = "started distill worker"
 		}
 		b.addItem(viewItem{
 			Turn:       e.Turn,
@@ -286,10 +286,10 @@ func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
 		})
 	case "claude-rewrite-worker":
 		b.ingestRewriteWorkerLog(e)
-	case "claude-gather-worker":
+	case "claude-distill-worker":
 		b.ingestGatherWorkerLog(e)
-	case "claude-gather-rerun":
-		msg := fmt.Sprintf("gather rerun mark %s", e.Status)
+	case "claude-distill-rerun":
+		msg := fmt.Sprintf("distill rerun mark %s", e.Status)
 		if e.Trigger != "" {
 			msg += fmt.Sprintf(" (%s)", e.Trigger)
 		}
@@ -420,7 +420,7 @@ func (b *viewStateBuilder) ingestPostToolUseHook(e hookLogEntry) bool {
 			Turn:      e.Turn,
 			Timestamp: e.Timestamp,
 			Badge:     "inject",
-			Mode:      "sync",
+			Mode:      "async",
 			Event:     "inject",
 			HookEvent: "PostToolUse",
 			Message:   formatKeyInjectMessage("PostToolUse", keys),
@@ -485,7 +485,7 @@ func (b *viewStateBuilder) ingestGatherWorkerLog(e hookLogEntry) {
 		l := e.GatherMs
 		latPtr = &l
 	}
-	parts := []string{"gather worker"}
+	parts := []string{"distill worker"}
 	if e.GatherModel != "" {
 		parts = append(parts, e.GatherModel)
 	}
@@ -517,7 +517,7 @@ func (b *viewStateBuilder) ingestGatherWorkerLog(e hookLogEntry) {
 		Timestamp:  e.Timestamp,
 		Badge:      "fork",
 		Mode:       "async",
-		Category:   "gather",
+		Category:   "distill",
 		Event:      e.Event,
 		Message:    strings.Join(parts, " "),
 		Tokens:     tok,

@@ -205,9 +205,8 @@
       for (const item of items) {
         const row = createEl("div", "item-row");
         row.appendChild(createEl("span", "item-time", formatLocalTime(item.timestamp)));
-        row.appendChild(
-          createEl("span", "badge badge-" + (item.badge || "hook"), item.badge || "hook"),
-        );
+        const badge = item.badge || "hook";
+        row.appendChild(createEl("span", "badge badge-" + badge, badge));
         const modeCls = item.mode === "async" ? "item-mode async" : "item-mode";
         row.appendChild(createEl("span", modeCls, item.mode || "sync"));
 
@@ -238,7 +237,7 @@
           msgEl.appendChild(btn);
         }
         row.appendChild(msgEl);
-        row.appendChild(createEl("span", "item-cost", formatCost(item.costUsd)));
+        row.appendChild(createEl("span", "item-cost cost-" + badge, formatCost(item.costUsd)));
         list.appendChild(row);
 
         if (item.injectId && expandedInjects.has(item.injectId)) {

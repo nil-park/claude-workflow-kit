@@ -90,7 +90,7 @@ func TestGatherWorkerQueuesWhenLockedAndConsumesRerunMark(t *testing.T) {
 	var statuses []string
 	for _, line := range strings.Split(strings.TrimSpace(string(rawLog)), "\n") {
 		var le hookLogEntry
-		if json.Unmarshal([]byte(line), &le) == nil && le.Event == "claude-gather-rerun" {
+		if json.Unmarshal([]byte(line), &le) == nil && le.Event == "claude-distill-rerun" {
 			statuses = append(statuses, le.Status)
 		}
 	}

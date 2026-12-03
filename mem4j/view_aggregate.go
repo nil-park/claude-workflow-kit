@@ -130,7 +130,7 @@ func computeSummary(items []viewItem) viewSummary {
 		{"main", "Main"},
 		{"judge", "Judge"},
 		{"rewrite", "Rewrite"},
-		{"gather", "Gather"},
+		{"distill", "Distill"},
 	}
 
 	type acc struct {
@@ -209,7 +209,7 @@ func computeSummary(items []viewItem) viewSummary {
 	if mainAcc.hasCost && !mainAcc.unknownCost && mainAcc.cost > 0 {
 		bgCost := 0.0
 		bgUnknown := false
-		for _, k := range []string{"judge", "rewrite", "gather"} {
+		for _, k := range []string{"judge", "rewrite", "distill"} {
 			if byCat[k].unknownCost {
 				bgUnknown = true
 				break

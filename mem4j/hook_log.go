@@ -68,9 +68,9 @@ type hookLogEntry struct {
 	TurnRange       string          `json:"turnRange,omitempty"`
 	ChangeCount     int             `json:"changeCount,omitempty"`
 	ProposalCount   int             `json:"proposalCount,omitempty"`
-	GatherMs        int64           `json:"gatherMs,omitempty"`
-	GatherModel     string          `json:"gatherModel,omitempty"`
-	GatherTokens    *hookTokenUsage `json:"gatherTokens,omitempty"`
+	GatherMs        int64           `json:"distillMs,omitempty"`
+	GatherModel     string          `json:"distillModel,omitempty"`
+	GatherTokens    *hookTokenUsage `json:"distillTokens,omitempty"`
 	RewrittenQuery  string          `json:"rewrittenQuery,omitempty"`
 	ResultWritten   bool            `json:"resultWritten,omitempty"`
 	TopScore        float64         `json:"topScore,omitempty"`
