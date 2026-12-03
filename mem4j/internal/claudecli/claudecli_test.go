@@ -130,6 +130,11 @@ func TestParseEnvelopeUsagePresentAbsentAndError(t *testing.T) {
 	if err == nil || badPayload.Tokens.InputTokens != 40 || badPayload.Tokens.CacheReadInputTokens != 120 || badPayload.CostUSD != 0.0015 {
 		t.Fatalf("bad payload usage: metrics=%+v err=%v", badPayload, err)
 	}
+
+	_, splitMetrics, err := ParseRewriteOutput([]byte(`{"is_error":false,"result":"q","usage":{"input_tokens":2,"cache_creation_input_tokens":36574,"cache_creation":{"ephemeral_5m_input_tokens":500,"ephemeral_1h_input_tokens":36074},"cache_read_input_tokens":10,"output_tokens":23}}`))
+	if err != nil || splitMetrics.Tokens.CacheCreation5m() != 500 || splitMetrics.Tokens.CacheCreation1h() != 36074 {
+		t.Fatalf("cache creation split: metrics=%+v err=%v", splitMetrics, err)
+	}
 }
 
 func TestBuildJudgeInputIncludesScopesPromptAndNumberedCandidates(t *testing.T) {

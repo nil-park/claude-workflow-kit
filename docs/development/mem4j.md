@@ -135,6 +135,7 @@
     - `claude-stop`: `turn`
     - `claude-pre-compact`, `claude-session-end`: `turn`, `workerStarted`
     - `claude-gather-worker`: `turn`, `trigger`, `queued`, `turnRange`, `changeCount`, `proposalCount`, `gatherMs`, `gatherModel`, `gatherTokens`
+    - `claude-gather-rerun`: `turn`, `status`(`set` 또는 `consumed`), `trigger`
 
 ## 워커 세션 분기
 
@@ -153,11 +154,29 @@
 - 분기 세션에서도 메인 세션과 같은 훅이 실행된다.
 - `claude -p --output-format json`의 토큰과 비용 필드는 분기 여부에 따라 범위가 다르다.
   - 분기 호출의 `total_cost_usd`와 `modelUsage`에는 원본 세션의 누적 사용량이 포함된다.
-  - 최상위 `usage` 객체의 네 토큰 필드만 이번 실행의 전체 API 호출 합계다.
-    - 필드는 `input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `output_tokens`다.
+  - 최상위 `usage` 객체의 토큰 필드만 이번 실행의 전체 API 호출 합계다.
+    - `input_tokens`, `cache_read_input_tokens`, `output_tokens`와 `cache_creation` 아래 `ephemeral_5m_input_tokens`·`ephemeral_1h_input_tokens`를 읽는다.
+    - 로그의 토큰 객체에는 캐시 쓰기를 `cacheCreation5m`과 `cacheCreation1h`로 나누어 기록하며, 구분 값이 없으면 `cache_creation_input_tokens`를 `cacheCreation1h`로 기록한다.
   - `usage.iterations`는 마지막 API 호출만 포함하므로 사용하지 않는다.
   - 비분기 호출(판정 모델)의 `total_cost_usd`는 해당 호출의 단독 비용이다.
   - 분기 호출 로그에는 누적 비용을 빼고 최상위 `usage` 토큰만 기록하며, 비분기 호출에는 토큰과 `total_cost_usd`를 함께 기록한다.
+
+## 로컬 세션 뷰어(`mem4j view`)
+
+- `mem4j view [-session <세션 ID>]`는 `127.0.0.1`의 빈 포트에 로컬 HTTP 서버를 열고 URL을 출력한다.
+  - 종료 신호를 받을 때까지 실행되며 Claude Code 세션만 지원한다.
+- `-session`을 생략하면 현재 작업 디렉터리를 `~/.claude/projects/` 규칙(비영숫자를 `-`로 치환)으로 인코딩해 수정 시각이 가장 최근인 `*.jsonl`을 고른다.
+  - 해당 폴더가 없으면 상위 디렉터리로 올라가며 찾는다.
+  - 실행 중 같은 프로젝트 폴더에 새 세션이 생기면 보던 세션을 유지하고 화면 상단에 안내를 표시한다.
+- 서버는 트랜스크립트와 `~/.config/mem4j/logs/<세션 ID>.jsonl`의 크기를 1초마다 확인해 새로 추가된 줄만 읽어 SSE(`/events`)로 브라우저에 보낸다.
+  - 메인 세션 응답은 `message.id` 기준으로 중복을 제거해 한 번만 집계한다.
+  - 로그의 턴 번호는 트랜스크립트의 사용자 프롬프트, 다른 세션에서 온 메시지(`<cross-session-message>`), 큐 주입(`queue-operation` `remove`) 순번에 대응시킨다.
+- 화면은 세션 헤더, 카테고리별 집계 표(`main`, `judge`, `rewrite`, `gather`, 합계), 백그라운드 대 메인 비용 비율, 프롬프트별 타임라인으로 구성한다.
+  - 타임라인은 최근 20개 프롬프트를 기본으로 보여 주고, 이전 프롬프트는 버튼으로 펼친다.
+  - 같은 메시지가 연속되는 `PostToolUse` 항목은 하나로 묶어 횟수와 평균 소요 시간을 표시한다.
+- 비용은 모델별 API 단가표로 추산하며, `judge`는 로그의 `judgeCostUsd`를 그대로 사용한다.
+  - `rewrite` 워커는 100K 초과 `haiku` 단가를 적용하고, 과거 로그의 `cacheCreation` 단일 필드는 1시간 단가로 계산한다.
+  - 단가표에 없는 모델은 토큰 수만 표시하고 비용은 비워 둔다.
 
 ## 훅 스모크 테스트
 
