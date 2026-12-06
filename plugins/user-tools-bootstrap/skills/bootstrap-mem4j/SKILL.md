@@ -25,7 +25,7 @@ disable-model-invocation: true
 - 선택한 디렉터리(`<bin-dir>`)가 없으면 생성한 뒤 `mem4j`를 빌드한다.
 
 ```bash
-GOBIN=<bin-dir의 절대 경로> go install github.com/nil-park/mem4j@latest
+GOBIN=<bin-dir의 절대 경로> go install github.com/nil-park/mem4j/cmd/mem4j@latest
 ```
 
 - 새로 빌드된 바이너리의 절대 경로(`<bin-path>`)에서 경로 구분자는 항상 슬래시(`/`)로 표기한다.
