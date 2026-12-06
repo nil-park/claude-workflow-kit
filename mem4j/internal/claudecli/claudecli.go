@@ -19,6 +19,7 @@ const (
 
 	DisableAllHooksSettings = `{"disableAllHooks":true}`
 	JudgeSchema             = `{"type":"object","properties":{"keep":{"type":"array","items":{"type":"integer"}},"augment":{"type":"boolean"}},"required":["keep","augment"],"additionalProperties":false}`
+	AugmentSchema           = `{"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}`
 )
 
 type CacheCreationUsage struct {
@@ -93,16 +94,16 @@ func JudgeArgs() []string {
 	}
 }
 
-func AugmentArgs(sessionID string) []string {
+func AugmentArgs() []string {
 	return []string{
 		"-p",
-		"--resume", sessionID,
-		"--fork-session",
 		"--model", AugmentModel,
 		"--no-session-persistence",
+		"--strict-mcp-config",
 		"--settings", DisableAllHooksSettings,
 		"--tools", "",
 		"--output-format", "json",
+		"--json-schema", AugmentSchema,
 	}
 }
 
@@ -146,15 +147,20 @@ func ParseJudgeOutput(raw []byte) (JudgeResult, CallMetrics, error) {
 }
 
 func ParseAugmentOutput(raw []byte) (string, CallMetrics, error) {
-	var env cliEnvelope
-	if err := json.Unmarshal(bytes.TrimSpace(raw), &env); err != nil {
-		return "", CallMetrics{}, fmt.Errorf("parse claude augment envelope: %w", err)
+	payload, metrics, err := extractStructuredPayload(raw, "augment")
+	if err != nil {
+		return "", metrics, err
 	}
-	metrics := env.metrics()
-	if env.IsError {
-		return "", metrics, fmt.Errorf("claude augment returned error: %s", strings.TrimSpace(env.Result))
+	var parsed struct {
+		Query *string `json:"query"`
 	}
-	return strings.TrimSpace(env.Result), metrics, nil
+	if err := json.Unmarshal(payload, &parsed); err != nil {
+		return "", metrics, fmt.Errorf("parse claude augment payload: %w", err)
+	}
+	if parsed.Query == nil {
+		return "", metrics, errors.New("claude augment output missing required fields")
+	}
+	return strings.TrimSpace(*parsed.Query), metrics, nil
 }
 
 func RunJudge(ctx context.Context, prompt string, activeScopes []string, candidates []JudgeCandidate) (JudgeResult, CallMetrics, error) {
@@ -167,13 +173,10 @@ func RunJudge(ctx context.Context, prompt string, activeScopes []string, candida
 	return ParseJudgeOutput(out)
 }
 
-func RunAugment(ctx context.Context, sessionID, prompt string) (string, CallMetrics, error) {
-	if strings.TrimSpace(sessionID) == "" {
-		return "", CallMetrics{}, errors.New("session ID is required for augment worker")
-	}
+func RunAugment(ctx context.Context, turns []AugmentTurn, prompt string) (string, CallMetrics, error) {
 	runCtx, cancel := context.WithTimeout(ctx, AugmentTimeout)
 	defer cancel()
-	out, err := runClaude(runCtx, AugmentArgs(sessionID), BuildAugmentInput(prompt))
+	out, err := runClaude(runCtx, AugmentArgs(), BuildAugmentInput(turns, prompt))
 	if err != nil {
 		return "", CallMetrics{}, err
 	}

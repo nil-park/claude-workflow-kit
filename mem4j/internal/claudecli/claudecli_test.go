@@ -25,16 +25,20 @@ func TestJudgeArgs(t *testing.T) {
 func TestAugmentArgs(t *testing.T) {
 	want := []string{
 		"-p",
-		"--resume", "sess-123",
-		"--fork-session",
 		"--model", "haiku",
 		"--no-session-persistence",
+		"--strict-mcp-config",
 		"--settings", DisableAllHooksSettings,
 		"--tools", "",
 		"--output-format", "json",
+		"--json-schema", AugmentSchema,
 	}
-	if got := AugmentArgs("sess-123"); !slices.Equal(got, want) {
+	got := AugmentArgs()
+	if !slices.Equal(got, want) {
 		t.Fatalf("AugmentArgs() =\n  %v\nwant:\n  %v", got, want)
+	}
+	if slices.Contains(got, "--resume") || slices.Contains(got, "--fork-session") {
+		t.Fatalf("AugmentArgs() must not fork session: %v", got)
 	}
 }
 
@@ -100,15 +104,22 @@ func TestParseJudgeOutput(t *testing.T) {
 }
 
 func TestParseAugmentOutput(t *testing.T) {
-	got, metrics, err := ParseAugmentOutput([]byte(`{"type":"result","is_error":false,"result":"  mem4j state lock retry on Windows  \n","usage":{"input_tokens":10,"cache_creation_input_tokens":20,"cache_read_input_tokens":300,"output_tokens":15},"total_cost_usd":0.12}`))
+	got, metrics, err := ParseAugmentOutput([]byte(`{"type":"result","is_error":false,"structured_output":{"query":"  mem4j state lock retry on Windows  \n"},"usage":{"input_tokens":10,"cache_creation_input_tokens":20,"cache_read_input_tokens":300,"output_tokens":15},"total_cost_usd":0.0012}`))
 	if err != nil || got != "mem4j state lock retry on Windows" {
 		t.Fatalf("got (%q, %v), want trimmed query", got, err)
 	}
-	if metrics.Tokens != (TokenUsage{InputTokens: 10, CacheCreationInputTokens: 20, CacheReadInputTokens: 300, OutputTokens: 15}) || metrics.CostUSD != 0.12 {
+	if metrics.Tokens != (TokenUsage{InputTokens: 10, CacheCreationInputTokens: 20, CacheReadInputTokens: 300, OutputTokens: 15}) || metrics.CostUSD != 0.0012 {
 		t.Fatalf("unexpected metrics: %+v", metrics)
+	}
+	fallback, _, err := ParseAugmentOutput([]byte(`{"type":"result","is_error":false,"result":"{\"query\":\"fallback query\"}"}`))
+	if err != nil || fallback != "fallback query" {
+		t.Fatalf("fallback got (%q, %v), want fallback query", fallback, err)
 	}
 	if _, _, err := ParseAugmentOutput([]byte(`{"is_error":true,"result":"failed"}`)); err == nil {
 		t.Fatal("expected error when is_error is true")
+	}
+	if _, _, err := ParseAugmentOutput([]byte(`{"is_error":false,"structured_output":{}}`)); err == nil {
+		t.Fatal("expected error when query field is missing")
 	}
 	if _, _, err := ParseAugmentOutput([]byte(`{bad`)); err == nil {
 		t.Fatal("expected error on malformed JSON")
@@ -131,7 +142,7 @@ func TestParseEnvelopeUsagePresentAbsentAndError(t *testing.T) {
 		t.Fatalf("bad payload usage: metrics=%+v err=%v", badPayload, err)
 	}
 
-	_, splitMetrics, err := ParseAugmentOutput([]byte(`{"is_error":false,"result":"q","usage":{"input_tokens":2,"cache_creation_input_tokens":36574,"cache_creation":{"ephemeral_5m_input_tokens":500,"ephemeral_1h_input_tokens":36074},"cache_read_input_tokens":10,"output_tokens":23}}`))
+	_, splitMetrics, err := ParseAugmentOutput([]byte(`{"is_error":false,"structured_output":{"query":"q"},"usage":{"input_tokens":2,"cache_creation_input_tokens":36574,"cache_creation":{"ephemeral_5m_input_tokens":500,"ephemeral_1h_input_tokens":36074},"cache_read_input_tokens":10,"output_tokens":23}}`))
 	if err != nil || splitMetrics.Tokens.CacheCreation5m() != 500 || splitMetrics.Tokens.CacheCreation1h() != 36074 {
 		t.Fatalf("cache creation split: metrics=%+v err=%v", splitMetrics, err)
 	}
@@ -158,7 +169,18 @@ func TestBuildJudgeInputIncludesScopesPromptAndNumberedCandidates(t *testing.T) 
 			t.Fatalf("BuildJudgeInput missing %q:\n%s", want, input)
 		}
 	}
-	if !strings.Contains(BuildAugmentInput("이거 왜 안됨?"), "이거 왜 안됨?") {
-		t.Fatal("BuildAugmentInput did not include raw prompt")
+	augInput := BuildAugmentInput([]AugmentTurn{
+		{User: "mem4j 상태 파일 잠금 확인해줘", Assistant: "hook_state_lock.go를 확인했습니다."},
+	}, "이거 왜 안됨?")
+	for _, want := range []string{
+		"<recent_turns>",
+		"mem4j 상태 파일 잠금 확인해줘",
+		"hook_state_lock.go를 확인했습니다.",
+		"<current_user_prompt>",
+		"이거 왜 안됨?",
+	} {
+		if !strings.Contains(augInput, want) {
+			t.Fatalf("BuildAugmentInput missing %q:\n%s", want, augInput)
+		}
 	}
 }

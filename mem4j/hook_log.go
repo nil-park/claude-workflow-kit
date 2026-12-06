@@ -81,6 +81,7 @@ type hookLogEntry struct {
 	AugmentMs       int64           `json:"augmentMs,omitempty"`
 	AugmentModel    string          `json:"augmentModel,omitempty"`
 	AugmentTokens   *hookTokenUsage `json:"augmentTokens,omitempty"`
+	AugmentCostUSD  float64         `json:"augmentCostUsd,omitempty"`
 	RecallMs        int64           `json:"recallMs,omitempty"`
 	DurationMs      int64           `json:"durationMs"`
 	Error           string          `json:"error,omitempty"`

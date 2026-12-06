@@ -9,10 +9,21 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nil-park/claude-workflow-kit/mem4j/internal/claudecli"
 )
+
+const maxAugmentQueryRunes = 300
+
+func isValidAugmentQuery(query string) bool {
+	if query == "" || strings.ContainsAny(query, "\r\n") {
+		return false
+	}
+	return utf8.RuneCountInString(query) <= maxAugmentQueryRunes
+}
 
 type augmentJob struct {
 	SessionID      string   `json:"sessionId"`
@@ -103,21 +114,33 @@ func runAugmentWorkerHook(jobPath string, stderr io.Writer) {
 		return
 	}
 
+	turns, err := extractRecentTranscriptTurns(job.TranscriptPath, job.Prompt)
+	if err != nil {
+		logWorkerError(&entry, stderr, fmt.Errorf("read transcript turns: %w", err))
+		return
+	}
+	if len(turns) == 0 {
+		entry.Status = "skipped"
+		entry.Reason = "no_transcript_turns"
+		return
+	}
+
 	augmentStart := time.Now()
-	query, augmentMetrics, err := claudecli.RunAugment(context.Background(), job.SessionID, job.Prompt)
+	query, augmentMetrics, err := claudecli.RunAugment(context.Background(), turns, job.Prompt)
 	entry.AugmentMs = time.Since(augmentStart).Milliseconds()
 	entry.AugmentModel = claudecli.AugmentModel
 	entry.AugmentTokens = tokenUsageFromCLI(augmentMetrics.Tokens)
+	entry.AugmentCostUSD = augmentMetrics.CostUSD
 	if err != nil {
 		logWorkerError(&entry, stderr, err)
 		return
 	}
-	if query == "" {
+	entry.AugmentedQuery = query
+	if !isValidAugmentQuery(query) {
 		entry.Status = "skipped"
-		entry.Reason = "empty_augment"
+		entry.Reason = "invalid_augment_query"
 		return
 	}
-	entry.AugmentedQuery = query
 
 	opts := hookOptions{
 		configPath:  job.ConfigPath,

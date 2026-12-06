@@ -134,33 +134,20 @@ func (b *viewStateBuilder) ingestTranscriptLine(line string) bool {
 		}
 	}
 
-	if raw.Type == "queue-operation" && raw.Operation == "remove" {
-		text := extractJSONString(raw.Content)
-		if strings.TrimSpace(text) == "" {
-			return false
-		}
-		b.appendPrompt(raw.Timestamp, text, "queued")
-		return true
+	var msgContent json.RawMessage
+	if raw.Message != nil {
+		msgContent = raw.Message.Content
 	}
-
-	if raw.Type == "user" && !raw.IsCompactSummary && !raw.IsSidechain && raw.Message != nil {
-		text, isToolOnly := extractUserPromptText(raw.Message.Content)
-		if isToolOnly || strings.TrimSpace(text) == "" {
-			return false
-		}
-		trimmed := strings.TrimLeft(text, " \t\r\n")
-		if strings.HasPrefix(trimmed, "<local-command-") ||
-			strings.HasPrefix(trimmed, "<command-name>") ||
-			strings.HasPrefix(trimmed, "[Request interrupted by user") {
-			return false
-		}
-		if raw.IsMeta && !strings.Contains(text, "<cross-session-message") {
-			return false
-		}
-		kind := "user"
-		if raw.IsMeta {
-			kind = "peer"
-		}
+	if text, kind, ok := classifyTranscriptPrompt(transcriptPromptEntry{
+		Type:             raw.Type,
+		Operation:        raw.Operation,
+		IsSidechain:      raw.IsSidechain,
+		IsMeta:           raw.IsMeta,
+		IsCompactSummary: raw.IsCompactSummary,
+		Content:          raw.Content,
+		MessageContent:   msgContent,
+		HasMessage:       raw.Message != nil,
+	}); ok {
 		b.appendPrompt(raw.Timestamp, text, kind)
 		return true
 	}
@@ -460,7 +447,12 @@ func (b *viewStateBuilder) ingestPostToolUseHook(e hookLogEntry) bool {
 func (b *viewStateBuilder) ingestAugmentWorkerLog(e hookLogEntry, badge string) {
 	tok := hookTokensToView(e.AugmentTokens)
 	var costPtr *float64
-	if tok != nil {
+	if e.Event == "claude-augment-worker" {
+		if e.AugmentCostUSD > 0 {
+			c := e.AugmentCostUSD
+			costPtr = &c
+		}
+	} else if tok != nil {
 		if c, ok := estimateCostUSD(e.AugmentModel, *tok, true); ok {
 			costPtr = &c
 		}
