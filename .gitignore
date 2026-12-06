@@ -7,10 +7,10 @@
 # credentials such as the GCP service account key
 /.secrets/
 
-# durable local datasets for re-running migrations (e.g. mem4j)
+# durable local datasets for re-running migrations
 /.data/
 
-# generated local outputs (e.g. mem4j merged recalls)
+# generated local outputs
 /.out/
 
 # personal Claude Code settings

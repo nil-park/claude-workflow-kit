@@ -25,7 +25,7 @@ disable-model-invocation: true
 - 선택한 디렉터리(`<bin-dir>`)가 없으면 생성한 뒤 `mem4j`를 빌드한다.
 
 ```bash
-GOBIN=<bin-dir의 절대 경로> go install github.com/nil-park/claude-workflow-kit/mem4j@latest
+GOBIN=<bin-dir의 절대 경로> go install github.com/nil-park/mem4j@latest
 ```
 
 - 새로 빌드된 바이너리의 절대 경로(`<bin-path>`)에서 경로 구분자는 항상 슬래시(`/`)로 표기한다.
@@ -38,7 +38,7 @@ GOBIN=<bin-dir의 절대 경로> go install github.com/nil-park/claude-workflow-
 - `~/.config/mem4j/.secrets/neo4j.txt` (Neo4j Aura 접속 정보)
 - `~/.config/mem4j/.secrets/gcp.json` (Vertex AI 임베딩용 GCP 서비스 계정 JSON)
 
-누락된 파일이 있으면 `docs/setup/neo4j-aura.md` 절차를 안내하고, 사용자가 파일을 배치한 뒤에 다음 단계로 넘어간다.
+누락된 파일이 있으면 [neo4j-aura.md](https://github.com/nil-park/mem4j/blob/main/docs/setup/neo4j-aura.md) 절차를 안내하고, 사용자가 파일을 배치한 뒤에 다음 단계로 넘어간다.
 
 ## 4. 기본 스코프 및 로컬 설정 작성
 
