@@ -13,6 +13,7 @@
   --cost-high: #cf222e;
   --badge-main-color: #0969da;
   --badge-judge-color: #8250df;
+  --badge-augment-color: #1a7f37;
   --badge-fork-color: #bc4c00;
 }
 
@@ -284,6 +285,11 @@ body {
   color: var(--badge-judge-color);
 }
 
+.badge-augment {
+  background: #dafbe1;
+  color: var(--badge-augment-color);
+}
+
 .badge-fork {
   background: #fff1e5;
   color: var(--badge-fork-color);
@@ -328,6 +334,10 @@ body {
 
 .item-cost.cost-judge {
   color: var(--badge-judge-color);
+}
+
+.item-cost.cost-augment {
+  color: var(--badge-augment-color);
 }
 
 .item-cost.cost-fork {

@@ -14,7 +14,7 @@ import (
 	"github.com/nil-park/claude-workflow-kit/mem4j/internal/claudecli"
 )
 
-type rewriteJob struct {
+type augmentJob struct {
 	SessionID      string   `json:"sessionId"`
 	StatePath      string   `json:"statePath"`
 	TranscriptPath string   `json:"transcriptPath,omitempty"`
@@ -30,70 +30,70 @@ type rewriteJob struct {
 	Limit          int      `json:"limit"`
 }
 
-func rewriteJobPathForState(statePath string, turnIndex int) string {
+func augmentJobPathForState(statePath string, turnIndex int) string {
 	if statePath == "" {
 		return ""
 	}
-	name := fmt.Sprintf("mem4j-rewrite-job-%d-%d.json", turnIndex, time.Now().UnixNano())
+	name := fmt.Sprintf("mem4j-augment-job-%d-%d.json", turnIndex, time.Now().UnixNano())
 	return filepath.Join(filepath.Dir(statePath), name)
 }
 
-func saveRewriteJob(path string, job rewriteJob) error {
-	return writeJSONFileAtomic(path, ".mem4j-rewrite-job-*.tmp", job)
+func saveAugmentJob(path string, job augmentJob) error {
+	return writeJSONFileAtomic(path, ".mem4j-augment-job-*.tmp", job)
 }
 
-func loadRewriteJob(path string) (rewriteJob, error) {
+func loadAugmentJob(path string) (augmentJob, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return rewriteJob{}, err
+		return augmentJob{}, err
 	}
-	var job rewriteJob
+	var job augmentJob
 	if err := json.Unmarshal(raw, &job); err != nil {
-		return rewriteJob{}, err
+		return augmentJob{}, err
 	}
 	return job, nil
 }
 
-func startDetachedRewriteWorker(jobPath string) error {
+func startDetachedAugmentWorker(jobPath string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("resolve executable: %w", err)
 	}
-	cmd := exec.Command(exe, "hook", "claude-rewrite-worker", jobPath)
+	cmd := exec.Command(exe, "hook", "claude-augment-worker", jobPath)
 	configureDetachedProcess(cmd)
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start rewrite worker: %w", err)
+		return fmt.Errorf("start augment worker: %w", err)
 	}
 	_ = cmd.Process.Release()
 	return nil
 }
 
-func parseRewriteWorkerHook(args []string) (parsedCommand, error) {
+func parseAugmentWorkerHook(args []string) (parsedCommand, error) {
 	if len(args) != 1 || args[0] == "" {
-		return parsedCommand{}, errors.New("usage: mem4j hook claude-rewrite-worker <job-file>")
+		return parsedCommand{}, errors.New("usage: mem4j hook claude-augment-worker <job-file>")
 	}
 	jobPath := args[0]
 	return parsedCommand{
 		execNoStore: func(_, stderr io.Writer) error {
-			runRewriteWorkerHook(jobPath, stderr)
+			runAugmentWorkerHook(jobPath, stderr)
 			return nil
 		},
 	}, nil
 }
 
-func runRewriteWorkerHook(jobPath string, stderr io.Writer) {
+func runAugmentWorkerHook(jobPath string, stderr io.Writer) {
 	start := time.Now()
-	entry := hookLogEntry{Event: "claude-rewrite-worker", Status: "ok"}
+	entry := hookLogEntry{Event: "claude-augment-worker", Status: "ok"}
 	logPath, sessionID := "", ""
 	defer func() {
 		entry.DurationMs = time.Since(start).Milliseconds()
 		appendHookLog(logPath, sessionID, entry)
 	}()
 
-	job, err := loadRewriteJob(jobPath)
+	job, err := loadAugmentJob(jobPath)
 	_ = os.Remove(jobPath)
 	if err != nil {
-		logWorkerError(&entry, stderr, fmt.Errorf("load rewrite job: %w", err))
+		logWorkerError(&entry, stderr, fmt.Errorf("load augment job: %w", err))
 		return
 	}
 	logPath, sessionID = job.LogPath, job.SessionID
@@ -103,21 +103,21 @@ func runRewriteWorkerHook(jobPath string, stderr io.Writer) {
 		return
 	}
 
-	rewriteStart := time.Now()
-	query, rewriteMetrics, err := claudecli.RunRewrite(context.Background(), job.SessionID, job.Prompt)
-	entry.RewriteMs = time.Since(rewriteStart).Milliseconds()
-	entry.RewriteModel = claudecli.RewriteModel
-	entry.RewriteTokens = tokenUsageFromCLI(rewriteMetrics.Tokens)
+	augmentStart := time.Now()
+	query, augmentMetrics, err := claudecli.RunAugment(context.Background(), job.SessionID, job.Prompt)
+	entry.AugmentMs = time.Since(augmentStart).Milliseconds()
+	entry.AugmentModel = claudecli.AugmentModel
+	entry.AugmentTokens = tokenUsageFromCLI(augmentMetrics.Tokens)
 	if err != nil {
 		logWorkerError(&entry, stderr, err)
 		return
 	}
 	if query == "" {
 		entry.Status = "skipped"
-		entry.Reason = "empty_rewrite"
+		entry.Reason = "empty_augment"
 		return
 	}
-	entry.RewrittenQuery = query
+	entry.AugmentedQuery = query
 
 	opts := hookOptions{
 		configPath:  job.ConfigPath,

@@ -219,10 +219,35 @@ func (b *viewStateBuilder) appendPrompt(ts, text, kind string) {
 	b.noteTime(ts)
 }
 
+type viewHookLogEntry struct {
+	hookLogEntry
+	LegacyRewrite        *bool           `json:"rewrite,omitempty"`
+	LegacyRewrittenQuery string          `json:"rewrittenQuery,omitempty"`
+	LegacyRewriteMs      int64           `json:"rewriteMs,omitempty"`
+	LegacyRewriteModel   string          `json:"rewriteModel,omitempty"`
+	LegacyRewriteTokens  *hookTokenUsage `json:"rewriteTokens,omitempty"`
+}
+
 func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
-	var e hookLogEntry
-	if err := json.Unmarshal([]byte(line), &e); err != nil || e.Event == "" {
+	var raw viewHookLogEntry
+	if err := json.Unmarshal([]byte(line), &raw); err != nil || raw.Event == "" {
 		return false
+	}
+	e := raw.hookLogEntry
+	if e.Augment == nil && raw.LegacyRewrite != nil {
+		e.Augment = raw.LegacyRewrite
+	}
+	if e.AugmentedQuery == "" {
+		e.AugmentedQuery = raw.LegacyRewrittenQuery
+	}
+	if e.AugmentMs == 0 {
+		e.AugmentMs = raw.LegacyRewriteMs
+	}
+	if e.AugmentModel == "" {
+		e.AugmentModel = raw.LegacyRewriteModel
+	}
+	if e.AugmentTokens == nil {
+		e.AugmentTokens = raw.LegacyRewriteTokens
 	}
 	switch e.Event {
 	case "claude-user-prompt":
@@ -284,8 +309,10 @@ func (b *viewStateBuilder) ingestHookLogLine(line string) bool {
 			Message:    formatHookStatusWithExtra("SessionEnd hook", e.Status, e.Reason, extra, e.DurationMs),
 			DurationMs: e.DurationMs,
 		})
+	case "claude-augment-worker":
+		b.ingestAugmentWorkerLog(e, "augment")
 	case "claude-rewrite-worker":
-		b.ingestRewriteWorkerLog(e)
+		b.ingestAugmentWorkerLog(e, "fork")
 	case "claude-distill-worker":
 		b.ingestGatherWorkerLog(e)
 	case "claude-distill-rerun":
@@ -336,8 +363,8 @@ func (b *viewStateBuilder) ingestUserPromptHook(e hookLogEntry) {
 		if e.JudgeModel != "" {
 			parts = append(parts, e.JudgeModel)
 		}
-		if e.Rewrite != nil && *e.Rewrite {
-			parts = append(parts, "rewrite=true")
+		if e.Augment != nil && *e.Augment {
+			parts = append(parts, "augment=true")
 		}
 		if e.JudgeMs > 0 {
 			parts = append(parts, fmt.Sprintf("(%s)", formatDurationBrief(e.JudgeMs)))
@@ -430,29 +457,29 @@ func (b *viewStateBuilder) ingestPostToolUseHook(e hookLogEntry) bool {
 	return added
 }
 
-func (b *viewStateBuilder) ingestRewriteWorkerLog(e hookLogEntry) {
-	tok := hookTokensToView(e.RewriteTokens)
+func (b *viewStateBuilder) ingestAugmentWorkerLog(e hookLogEntry, badge string) {
+	tok := hookTokensToView(e.AugmentTokens)
 	var costPtr *float64
 	if tok != nil {
-		if c, ok := estimateCostUSD(e.RewriteModel, *tok, true); ok {
+		if c, ok := estimateCostUSD(e.AugmentModel, *tok, true); ok {
 			costPtr = &c
 		}
 	}
 	var latPtr *int64
-	if e.RewriteMs > 0 {
-		l := e.RewriteMs
+	if e.AugmentMs > 0 {
+		l := e.AugmentMs
 		latPtr = &l
 	}
-	parts := []string{"rewrite worker"}
-	if e.RewriteModel != "" {
-		parts = append(parts, e.RewriteModel)
+	parts := []string{"augment worker"}
+	if e.AugmentModel != "" {
+		parts = append(parts, e.AugmentModel)
 	}
 	parts = append(parts, e.Status)
 	if e.Reason != "" {
 		parts = append(parts, fmt.Sprintf("(%s)", e.Reason))
 	}
-	if e.RewrittenQuery != "" {
-		parts = append(parts, fmt.Sprintf("%q", truncatePromptPreview(e.RewrittenQuery, 80)))
+	if e.AugmentedQuery != "" {
+		parts = append(parts, fmt.Sprintf("%q", truncatePromptPreview(e.AugmentedQuery, 80)))
 	}
 	if e.DurationMs > 0 {
 		parts = append(parts, fmt.Sprintf("(%s)", formatDurationBrief(e.DurationMs)))
@@ -460,9 +487,9 @@ func (b *viewStateBuilder) ingestRewriteWorkerLog(e hookLogEntry) {
 	b.addItem(viewItem{
 		Turn:       e.Turn,
 		Timestamp:  e.Timestamp,
-		Badge:      "fork",
+		Badge:      badge,
 		Mode:       "async",
-		Category:   "rewrite",
+		Category:   "augment",
 		Event:      e.Event,
 		Message:    strings.Join(parts, " "),
 		Tokens:     tok,

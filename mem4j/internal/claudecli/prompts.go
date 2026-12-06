@@ -9,8 +9,8 @@ import (
 //go:embed prompts/judge.md
 var judgeRolePrompt string
 
-//go:embed prompts/rewrite.md
-var rewriteRolePrompt string
+//go:embed prompts/augment.md
+var augmentRolePrompt string
 
 //go:embed prompts/gather.md
 var gatherRolePrompt string
@@ -58,8 +58,8 @@ func BuildJudgeInput(prompt string, activeScopes []string, candidates []JudgeCan
 	return b.String()
 }
 
-func BuildRewriteInput(prompt string) string {
-	return strings.TrimSpace(rewriteRolePrompt) + "\n\n<current_user_prompt>\n" + prompt + "\n</current_user_prompt>\n"
+func BuildAugmentInput(prompt string) string {
+	return strings.TrimSpace(augmentRolePrompt) + "\n\n<current_user_prompt>\n" + prompt + "\n</current_user_prompt>\n"
 }
 
 func BuildGatherInput(turns []GatherTurnInput) string {

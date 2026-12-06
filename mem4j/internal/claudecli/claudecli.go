@@ -13,12 +13,12 @@ import (
 
 const (
 	JudgeTimeout   = 20 * time.Second
-	RewriteTimeout = 90 * time.Second
+	AugmentTimeout = 90 * time.Second
 	JudgeModel     = "haiku"
-	RewriteModel   = "haiku"
+	AugmentModel   = "haiku"
 
 	DisableAllHooksSettings = `{"disableAllHooks":true}`
-	JudgeSchema             = `{"type":"object","properties":{"keep":{"type":"array","items":{"type":"integer"}},"rewrite":{"type":"boolean"}},"required":["keep","rewrite"],"additionalProperties":false}`
+	JudgeSchema             = `{"type":"object","properties":{"keep":{"type":"array","items":{"type":"integer"}},"augment":{"type":"boolean"}},"required":["keep","augment"],"additionalProperties":false}`
 )
 
 type CacheCreationUsage struct {
@@ -61,7 +61,7 @@ type CallMetrics struct {
 
 type JudgeResult struct {
 	Keep    []int
-	Rewrite bool
+	Augment bool
 }
 
 type cliEnvelope struct {
@@ -93,12 +93,12 @@ func JudgeArgs() []string {
 	}
 }
 
-func RewriteArgs(sessionID string) []string {
+func AugmentArgs(sessionID string) []string {
 	return []string{
 		"-p",
 		"--resume", sessionID,
 		"--fork-session",
-		"--model", RewriteModel,
+		"--model", AugmentModel,
 		"--no-session-persistence",
 		"--settings", DisableAllHooksSettings,
 		"--tools", "",
@@ -134,25 +134,25 @@ func ParseJudgeOutput(raw []byte) (JudgeResult, CallMetrics, error) {
 	}
 	var parsed struct {
 		Keep    []int `json:"keep"`
-		Rewrite *bool `json:"rewrite"`
+		Augment *bool `json:"augment"`
 	}
 	if err := json.Unmarshal(payload, &parsed); err != nil {
 		return JudgeResult{}, metrics, fmt.Errorf("parse claude judge payload: %w", err)
 	}
-	if parsed.Keep == nil || parsed.Rewrite == nil {
+	if parsed.Keep == nil || parsed.Augment == nil {
 		return JudgeResult{}, metrics, errors.New("claude judge output missing required fields")
 	}
-	return JudgeResult{Keep: parsed.Keep, Rewrite: *parsed.Rewrite}, metrics, nil
+	return JudgeResult{Keep: parsed.Keep, Augment: *parsed.Augment}, metrics, nil
 }
 
-func ParseRewriteOutput(raw []byte) (string, CallMetrics, error) {
+func ParseAugmentOutput(raw []byte) (string, CallMetrics, error) {
 	var env cliEnvelope
 	if err := json.Unmarshal(bytes.TrimSpace(raw), &env); err != nil {
-		return "", CallMetrics{}, fmt.Errorf("parse claude rewrite envelope: %w", err)
+		return "", CallMetrics{}, fmt.Errorf("parse claude augment envelope: %w", err)
 	}
 	metrics := env.metrics()
 	if env.IsError {
-		return "", metrics, fmt.Errorf("claude rewrite returned error: %s", strings.TrimSpace(env.Result))
+		return "", metrics, fmt.Errorf("claude augment returned error: %s", strings.TrimSpace(env.Result))
 	}
 	return strings.TrimSpace(env.Result), metrics, nil
 }
@@ -167,17 +167,17 @@ func RunJudge(ctx context.Context, prompt string, activeScopes []string, candida
 	return ParseJudgeOutput(out)
 }
 
-func RunRewrite(ctx context.Context, sessionID, prompt string) (string, CallMetrics, error) {
+func RunAugment(ctx context.Context, sessionID, prompt string) (string, CallMetrics, error) {
 	if strings.TrimSpace(sessionID) == "" {
-		return "", CallMetrics{}, errors.New("session ID is required for rewrite worker")
+		return "", CallMetrics{}, errors.New("session ID is required for augment worker")
 	}
-	runCtx, cancel := context.WithTimeout(ctx, RewriteTimeout)
+	runCtx, cancel := context.WithTimeout(ctx, AugmentTimeout)
 	defer cancel()
-	out, err := runClaude(runCtx, RewriteArgs(sessionID), BuildRewriteInput(prompt))
+	out, err := runClaude(runCtx, AugmentArgs(sessionID), BuildAugmentInput(prompt))
 	if err != nil {
 		return "", CallMetrics{}, err
 	}
-	return ParseRewriteOutput(out)
+	return ParseAugmentOutput(out)
 }
 
 func runClaude(ctx context.Context, args []string, stdin string) ([]byte, error) {

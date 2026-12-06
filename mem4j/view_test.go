@@ -93,8 +93,8 @@ func TestViewParsingDedupAndPricing(t *testing.T) {
 	}
 
 	logLines := []string{
-		`{"ts":"2026-12-03T12:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","matchedKeys":["statement:a"],"judgeCandidates":["statement:a"],"judgeKept":["statement:a"],"rewrite":true,"judgeMs":500,"judgeModel":"haiku","judgeTokens":{"input":10,"cacheCreation1h":1000,"cacheRead":200,"output":20},"judgeCostUsd":0.0025,"durationMs":600}`,
-		`{"ts":"2026-12-03T12:00:03Z","event":"claude-rewrite-worker","turn":1,"status":"ok","rewriteMs":1200,"rewriteModel":"haiku","rewriteTokens":{"input":100,"cacheCreation":2000,"cacheRead":10000,"output":50},"durationMs":1250}`,
+		`{"ts":"2026-12-03T12:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","matchedKeys":["statement:a"],"judgeCandidates":["statement:a"],"judgeKept":["statement:a"],"augment":true,"judgeMs":500,"judgeModel":"haiku","judgeTokens":{"input":10,"cacheCreation1h":1000,"cacheRead":200,"output":20},"judgeCostUsd":0.0025,"durationMs":600}`,
+		`{"ts":"2026-12-03T12:00:03Z","event":"claude-augment-worker","turn":1,"status":"ok","augmentMs":1200,"augmentModel":"haiku","augmentTokens":{"input":100,"cacheCreation":2000,"cacheRead":10000,"output":50},"durationMs":1250}`,
 		`{"ts":"2026-12-03T12:00:03Z","event":"claude-post-tool-use","turn":1,"status":"ok","matchedKeys":["statement:async1"],"droppedKeys":["event:dup1"],"durationMs":15}`,
 		`{"ts":"2026-12-03T12:00:04Z","event":"claude-distill-rerun","turn":1,"status":"set","trigger":"session-end"}`,
 		`{"ts":"2026-12-03T12:00:05Z","event":"claude-distill-worker","turn":1,"status":"ok","trigger":"session-end","turnRange":"1..1","changeCount":1,"distillMs":2000,"distillModel":"opus","distillTokens":{"input":100,"cacheCreation5m":1000,"cacheCreation1h":2000,"cacheRead":5000,"output":100},"durationMs":2050}`,
@@ -123,9 +123,9 @@ func TestViewParsingDedupAndPricing(t *testing.T) {
 	// Judge uses logged judgeCostUsd directly.
 	assertApproxUSD(t, "judge", byCat["judge"].CostUSD, 0.0025)
 
-	// Rewrite uses haiku over-100K pricing; legacy cacheCreation maps to 1h.
+	// Augment uses haiku over-100K pricing; legacy cacheCreation maps to 1h.
 	// (100*0.50 + 2000*1.00 + 10000*0.05 + 50*2.50) / 1e6 = 0.002675
-	assertApproxUSD(t, "rewrite", byCat["rewrite"].CostUSD, 0.002675)
+	assertApproxUSD(t, "augment", byCat["augment"].CostUSD, 0.002675)
 
 	// Distill opus: (100*4 + 1000*5 + 2000*8 + 5000*0.20 + 100*20) / 1e6 = 0.0244
 	assertApproxUSD(t, "distill", byCat["distill"].CostUSD, 0.0244)
@@ -743,6 +743,71 @@ func TestViewDistillDisplayNames(t *testing.T) {
 	}
 	if !gotPreCompact || !gotSessionEnd || !gotRerun || !gotWorker {
 		t.Fatalf("missing expected rows (preCompact=%v, sessionEnd=%v, rerun=%v, worker=%v)", gotPreCompact, gotSessionEnd, gotRerun, gotWorker)
+	}
+}
+
+func TestViewAugmentLegacyAndNewLogs(t *testing.T) {
+	b := newViewStateBuilder()
+
+	logLines := []string{
+		`{"ts":"2026-12-04T00:00:01Z","event":"claude-user-prompt","turn":1,"status":"ok","judgeCandidates":["statement:a"],"judgeKept":["statement:a"],"rewrite":true,"judgeModel":"haiku","judgeMs":300,"durationMs":350}`,
+		`{"ts":"2026-12-04T00:00:02Z","event":"claude-rewrite-worker","turn":1,"status":"ok","rewrittenQuery":"legacy query","rewriteMs":1000,"rewriteModel":"haiku","rewriteTokens":{"input":100,"cacheCreation1h":1000,"cacheRead":2000,"output":50},"durationMs":1050}`,
+		`{"ts":"2026-12-04T00:01:01Z","event":"claude-user-prompt","turn":2,"status":"ok","judgeCandidates":["statement:b"],"judgeKept":["statement:b"],"augment":true,"judgeModel":"haiku","judgeMs":250,"durationMs":300}`,
+		`{"ts":"2026-12-04T00:01:02Z","event":"claude-augment-worker","turn":2,"status":"ok","augmentedQuery":"new query","augmentMs":800,"augmentModel":"haiku","augmentTokens":{"input":200,"cacheCreation1h":500,"cacheRead":1000,"output":40},"durationMs":850}`,
+	}
+	for _, line := range logLines {
+		b.ingestHookLogLine(line)
+	}
+
+	snap := buildSnapshot(b, "sess-augment-compat", "")
+
+	var augRow *viewCategoryRow
+	for i := range snap.Summary.Rows {
+		if snap.Summary.Rows[i].Category == "augment" {
+			augRow = &snap.Summary.Rows[i]
+			break
+		}
+	}
+	if augRow == nil || augRow.Label != "Augment" {
+		t.Fatalf("augment summary row = %+v, want label Augment", augRow)
+	}
+	if augRow.Tokens.Input != 300 || augRow.Tokens.CacheWrite1h != 1500 || augRow.Tokens.CacheRead != 3000 || augRow.Tokens.Output != 90 {
+		t.Fatalf("augment summary tokens = %+v, want combined legacy+new", augRow.Tokens)
+	}
+
+	var gotLegacyWorker, gotNewWorker, gotLegacyJudge, gotNewJudge bool
+	for _, g := range snap.Turns {
+		for _, it := range g.Items {
+			switch it.Event {
+			case "claude-rewrite-worker":
+				gotLegacyWorker = true
+				if it.Category != "augment" || it.Badge != "fork" {
+					t.Fatalf("legacy worker row = %+v, want category=augment badge=fork", it)
+				}
+				if !strings.HasPrefix(it.Message, "augment worker ") || !strings.Contains(it.Message, "legacy query") {
+					t.Fatalf("legacy worker message = %q", it.Message)
+				}
+			case "claude-augment-worker":
+				gotNewWorker = true
+				if it.Category != "augment" || it.Badge != "augment" {
+					t.Fatalf("new worker row = %+v, want category=augment badge=augment", it)
+				}
+				if !strings.HasPrefix(it.Message, "augment worker ") || !strings.Contains(it.Message, "new query") {
+					t.Fatalf("new worker message = %q", it.Message)
+				}
+			case "judge":
+				if g.Turn == 1 && strings.Contains(it.Message, "augment=true") {
+					gotLegacyJudge = true
+				}
+				if g.Turn == 2 && strings.Contains(it.Message, "augment=true") {
+					gotNewJudge = true
+				}
+			}
+		}
+	}
+	if !gotLegacyWorker || !gotNewWorker || !gotLegacyJudge || !gotNewJudge {
+		t.Fatalf("missing expected rows (legacyWorker=%v, newWorker=%v, legacyJudge=%v, newJudge=%v)",
+			gotLegacyWorker, gotNewWorker, gotLegacyJudge, gotNewJudge)
 	}
 }
 

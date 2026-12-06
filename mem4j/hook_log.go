@@ -61,7 +61,7 @@ type hookLogEntry struct {
 	JudgeCandidates []string        `json:"judgeCandidates,omitempty"`
 	JudgeKept       []string        `json:"judgeKept,omitempty"`
 	JudgeDropped    []string        `json:"judgeDropped,omitempty"`
-	Rewrite         *bool           `json:"rewrite,omitempty"`
+	Augment         *bool           `json:"augment,omitempty"`
 	WorkerStarted   bool            `json:"workerStarted,omitempty"`
 	Trigger         string          `json:"trigger,omitempty"`
 	Queued          bool            `json:"queued,omitempty"`
@@ -71,16 +71,16 @@ type hookLogEntry struct {
 	GatherMs        int64           `json:"distillMs,omitempty"`
 	GatherModel     string          `json:"distillModel,omitempty"`
 	GatherTokens    *hookTokenUsage `json:"distillTokens,omitempty"`
-	RewrittenQuery  string          `json:"rewrittenQuery,omitempty"`
+	AugmentedQuery  string          `json:"augmentedQuery,omitempty"`
 	ResultWritten   bool            `json:"resultWritten,omitempty"`
 	TopScore        float64         `json:"topScore,omitempty"`
 	JudgeMs         int64           `json:"judgeMs,omitempty"`
 	JudgeModel      string          `json:"judgeModel,omitempty"`
 	JudgeTokens     *hookTokenUsage `json:"judgeTokens,omitempty"`
 	JudgeCostUSD    float64         `json:"judgeCostUsd,omitempty"`
-	RewriteMs       int64           `json:"rewriteMs,omitempty"`
-	RewriteModel    string          `json:"rewriteModel,omitempty"`
-	RewriteTokens   *hookTokenUsage `json:"rewriteTokens,omitempty"`
+	AugmentMs       int64           `json:"augmentMs,omitempty"`
+	AugmentModel    string          `json:"augmentModel,omitempty"`
+	AugmentTokens   *hookTokenUsage `json:"augmentTokens,omitempty"`
 	RecallMs        int64           `json:"recallMs,omitempty"`
 	DurationMs      int64           `json:"durationMs"`
 	Error           string          `json:"error,omitempty"`
