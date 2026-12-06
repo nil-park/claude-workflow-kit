@@ -60,8 +60,6 @@ GOBIN=<bin-dir의 절대 경로> go install github.com/nil-park/mem4j/cmd/mem4j@
 ```
 
 - 선택 불리언 키 `memory`(기본값 `true`)를 `false`로 설정하면 모든 `mem4j hook` 동작을 끌 수 있다.
-- 선택 불리언 키 `forkWorkers`(기본값 `false`)를 `true`로 설정하면 백그라운드 워커 두 개를 활성화한다.
-  - 보강 검색 워커는 독립 호출로, 갈무리 워커는 세션 분기로 실행한다.
 
 ## 5. CLI 훅 등록
 
