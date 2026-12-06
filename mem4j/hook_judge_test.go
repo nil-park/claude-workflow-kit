@@ -43,7 +43,7 @@ func TestRunJudgeFilterFailOpenOnError(t *testing.T) {
 	events := []Event{{Key: "e1", Title: "event 1"}}
 
 	failingJudge := func(context.Context, string, []string, []claudecli.JudgeCandidate) (claudecli.JudgeResult, claudecli.CallMetrics, error) {
-		return claudecli.JudgeResult{Keep: nil, Rewrite: true}, claudecli.CallMetrics{
+		return claudecli.JudgeResult{Keep: nil, Augment: true}, claudecli.CallMetrics{
 			Tokens:  claudecli.TokenUsage{InputTokens: 30, OutputTokens: 5},
 			CostUSD: 0.001,
 		}, errors.New("timeout")
@@ -58,8 +58,8 @@ func TestRunJudgeFilterFailOpenOnError(t *testing.T) {
 	if len(outcome.keptStatements) != 1 || len(outcome.keptEvents) != 1 {
 		t.Fatalf("expected all candidates kept on error, got %+v", outcome)
 	}
-	if outcome.rewrite {
-		t.Fatal("expected rewrite=false on judge error")
+	if outcome.augment {
+		t.Fatal("expected augment=false on judge error")
 	}
 	if len(outcome.droppedKeys) != 0 {
 		t.Fatalf("expected no dropped keys on error, got %v", outcome.droppedKeys)
@@ -77,13 +77,13 @@ func TestRemindersBypassJudgeFilter(t *testing.T) {
 		if len(candidates) != 1 || candidates[0].Kind != "statement" {
 			t.Fatalf("expected only statement candidate, got %+v", candidates)
 		}
-		return claudecli.JudgeResult{Keep: []int{}, Rewrite: true}, claudecli.CallMetrics{}, nil
+		return claudecli.JudgeResult{Keep: []int{}, Augment: true}, claudecli.CallMetrics{}, nil
 	}
 	outcome, err := runJudgeFilter(context.Background(), "이거 고쳐줘", []string{"박광석"}, stmts, nil, dropAllJudge)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !outcome.rewrite || len(outcome.keptStatements) != 0 {
+	if !outcome.augment || len(outcome.keptStatements) != 0 {
 		t.Fatalf("unexpected outcome: %+v", outcome)
 	}
 	injected := typedKeysForItems(reminders, outcome.keptStatements, outcome.keptEvents)
@@ -92,10 +92,10 @@ func TestRemindersBypassJudgeFilter(t *testing.T) {
 	}
 }
 
-func TestRewriteJobRoundTripAndHiddenHelp(t *testing.T) {
+func TestAugmentJobRoundTripAndHiddenHelp(t *testing.T) {
 	dir := t.TempDir()
-	jobPath := rewriteJobPathForState(filepath.Join(dir, "mem4j-state.json"), 4)
-	want := rewriteJob{
+	jobPath := augmentJobPathForState(filepath.Join(dir, "mem4j-state.json"), 4)
+	want := augmentJob{
 		SessionID:      "sess-1",
 		StatePath:      filepath.Join(dir, "mem4j-state.json"),
 		TranscriptPath: filepath.Join(dir, "transcript.jsonl"),
@@ -106,12 +106,12 @@ func TestRewriteJobRoundTripAndHiddenHelp(t *testing.T) {
 		Threshold:      0.75,
 		Limit:          5,
 	}
-	if err := saveRewriteJob(jobPath, want); err != nil {
-		t.Fatalf("saveRewriteJob failed: %v", err)
+	if err := saveAugmentJob(jobPath, want); err != nil {
+		t.Fatalf("saveAugmentJob failed: %v", err)
 	}
-	got, err := loadRewriteJob(jobPath)
+	got, err := loadAugmentJob(jobPath)
 	if err != nil {
-		t.Fatalf("loadRewriteJob failed: %v", err)
+		t.Fatalf("loadAugmentJob failed: %v", err)
 	}
 	if got.SessionID != want.SessionID || got.TurnIndex != want.TurnIndex ||
 		got.Prompt != want.Prompt ||
@@ -124,8 +124,8 @@ func TestRewriteJobRoundTripAndHiddenHelp(t *testing.T) {
 	if err := run([]string{"hook", "--help"}, strings.NewReader(""), &stdout, &stderr); err != nil {
 		t.Fatalf("hook --help failed: %v", err)
 	}
-	if strings.Contains(stdout.String(), "claude-rewrite-worker") {
-		t.Fatalf("hidden rewrite worker appeared in help output:\n%s", stdout.String())
+	if strings.Contains(stdout.String(), "claude-augment-worker") {
+		t.Fatalf("hidden augment worker appeared in help output:\n%s", stdout.String())
 	}
 }
 
@@ -154,11 +154,11 @@ func TestHookConfigSwitchDefaultsAndToggle(t *testing.T) {
 		if cfg.memoryEnabled() != tc.wantMem || cfg.forkWorkersEnabled() != tc.wantForks {
 			t.Fatalf("%s: memory=%v forks=%v, want %v/%v", tc.name, cfg.memoryEnabled(), cfg.forkWorkersEnabled(), tc.wantMem, tc.wantForks)
 		}
-		if got := shouldStartRewriteWorker(cfg, true); got != tc.wantForks {
-			t.Fatalf("%s: shouldStartRewriteWorker(true) = %v, want %v", tc.name, got, tc.wantForks)
+		if got := shouldStartAugmentWorker(cfg, true); got != tc.wantForks {
+			t.Fatalf("%s: shouldStartAugmentWorker(true) = %v, want %v", tc.name, got, tc.wantForks)
 		}
-		if shouldStartRewriteWorker(cfg, false) {
-			t.Fatalf("%s: expected false when judge rewrite is false", tc.name)
+		if shouldStartAugmentWorker(cfg, false) {
+			t.Fatalf("%s: expected false when judge augment is false", tc.name)
 		}
 	}
 }

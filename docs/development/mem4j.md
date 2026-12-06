@@ -76,24 +76,31 @@
   - `claude-stop`은 `last_assistant_message`의 단일 백틱 인라인 코드(3~200자)를 턴 식별자와 합친다.
   - 합친 턴 기록은 `~/.config/mem4j/turns/<세션ID>.jsonl`에 한 줄씩 덧붙인다.
   - 다른 `Stop` 훅이 응답을 차단해 턴이 이어지면 같은 턴 번호로 기록이 여러 줄 남을 수 있으며, 마지막 줄이 최종 응답에 해당한다.
-- Claude Code 동기 판정 필터링과 분리된 재작성 워커
+- Claude Code 동기 판정 필터링과 분리된 보강 검색 워커
   - `claude-user-prompt`는 원문 임베딩 회상 뒤 이미 주입된 키를 제외하고, 남은 `Statement`·`Event` 후보를 판정 모델에 넘긴다.
-    - 후보가 없더라도 질의 재작성 여부를 판정해야 하므로 판정 모델을 호출한다.
+    - 후보가 없더라도 보강 검색 필요 여부를 판정해야 하므로 판정 모델을 호출한다.
     - `Reminder`는 판정 필터를 거치지 않고 회상된 그대로 주입한다.
   - 판정 모델은 `claude -p --model haiku`로 실행하며, 훅 비활성화·도구 없음·`--strict-mcp-config`·세션 비저장 조건과 20초 타임아웃을 적용한다.
     - 입력은 표준 입력으로 활성 스코프, 현재 프롬프트, `1..n` 번호를 붙인 후보 목록을 전달한다.
-    - `--output-format json`과 `--json-schema`로 `keep`(유지할 번호 배열)과 `rewrite`(불리언)를 받는다.
-    - 판정이 실패하거나 시간 초과하면 장애 허용 규칙에 따라 후보 전체를 필터 없이 주입하고 재작성하지 않는다.
+    - `--output-format json`과 `--json-schema`로 `keep`(유지할 번호 배열)과 `augment`(불리언)를 받는다.
+    - 판정이 실패하거나 시간 초과하면 장애 허용 규칙에 따라 후보 전체를 필터 없이 주입하고 보강 검색은 건너뛴다.
   - 상태 파일에는 실제로 주입된 키만 기록한다.
-  - `rewrite`가 참이고 `config.json`에 `"forkWorkers": true`가 설정된 경우에만 재작성 워커를 시작한다.
-    - 상태 파일 옆에 작업 파일(`mem4j-rewrite-job-*.json`)을 생성한다.
-    - 숨김 서브커맨드 `mem4j hook claude-rewrite-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
+  - `augment`가 참이고 `config.json`에 `"forkWorkers": true`가 설정된 경우에만 보강 검색 워커를 시작한다.
+    - 상태 파일 옆에 작업 파일(`mem4j-augment-job-*.json`)을 생성한다.
+    - 숨김 서브커맨드 `mem4j hook claude-augment-worker <작업 파일>`을 분리된 프로세스로 시작하고 즉시 반환한다.
     - Windows에서는 `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`으로, 그 외 OS에서는 `Setsid`로 실행한다.
       - `DETACHED_PROCESS`는 콘솔이 없어 자식 콘솔 프로세스마다 콘솔 창이 화면에 열리므로 사용하지 않는다.
     - 표준 입출력은 연결하지 않으며 로그는 세션별 로그 파일에 기록한다.
-  - 재작성 워커는 시작 시 작업 파일을 삭제하고 메인 세션을 `haiku` 모델로 분기(타임아웃 90초)해 질의를 재작성한다.
-    - 훅 실행 시점에 현재 프롬프트가 트랜스크립트에 아직 없을 수 있으므로, 역할 지침과 현재 프롬프트 원문을 첫 사용자 메시지로 전달한다.
-    - 재작성 질의로 회상한 뒤 이미 주입된 키를 제외하고, 새 `Statement`·`Event` 후보를 판정 모델로 다시 선별한다(`rewrite` 필드는 무시한다).
+  - 보강 검색 워커는 시작할 때 작업 파일을 삭제하고 `haiku` 모델로 독립 호출(타임아웃 90초)한다.
+    - 메인 세션 트랜스크립트에서 최근 3턴을 읽어 입력으로 사용한다.
+    - 프롬프트 분류 기준은 로컬 세션 뷰어와 공유한다.
+    - 마지막 턴이 현재 프롬프트와 일치하면 그 턴을 제외하고 직전 3턴을 취한다.
+    - 트랜스크립트 경로가 비어 있거나 추출된 턴이 없으면 호출 없이 `skipped`(`no_transcript_turns`)로 종료한다.
+    - 호출 옵션은 판정 호출과 같으며 `--json-schema`(`{"query": string}`)를 적용한다.
+    - 입력은 최근 턴과 현재 프롬프트를 태그로 감싸 표준 입력으로 전달한다.
+    - 반환 질의가 비어 있거나 줄바꿈이 있거나 300자를 넘으면 회상을 건너뛴다.
+      - 이때 `augmentedQuery`는 로그에 남기고 `skipped`(`invalid_augment_query`)로 기록한다.
+    - 보강 검색 질의로 회상한 뒤 이미 주입된 키를 제외하고, 새 `Statement`·`Event` 후보를 판정 모델로 다시 선별한다(`augment` 필드는 무시한다).
     - 남는 항목이 있으면 상태 파일 옆 `mem4j-async-recall.json`에 임시 파일 작성 뒤 이름 바꾸기로 저장한다.
   - `claude-post-tool-use`는 식별자 기록 뒤에 `mem4j-async-recall.json`을 읽으며, 저장소나 네트워크에는 접근하지 않는다.
     - 파일의 턴 번호가 현재 턴과 다르면 삭제하고 아무것도 출력하지 않는다.
@@ -101,12 +108,12 @@
     - 잠금 획득에 실패하면 잠금 없이 읽은 상태로 필터링해 출력한다.
   - `claude-user-prompt`는 새 턴을 시작할 때 이전 턴에서 남은 `mem4j-async-recall.json`을 삭제한다.
   - 추후 실사용 분석을 위해 세션별 로그에 턴 번호, 호출별 모델 별칭, 판정과 워커 실행 내역을 기록한다.
-    - `claude-user-prompt`: `turn`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `rewrite`, `workerStarted`, `judgeMs`, `judgeModel`, `judgeTokens`, `judgeCostUsd`
-    - `claude-rewrite-worker`: `turn`, `rewrittenQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `rewriteMs`, `rewriteModel`, `rewriteTokens`, `recallMs`, `judgeMs`, `judgeModel`, `judgeTokens`, `judgeCostUsd`
+    - `claude-user-prompt`: `turn`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `augment`, `workerStarted`, `judgeMs`, `judgeModel`, `judgeTokens`, `judgeCostUsd`
+    - `claude-augment-worker`: `turn`, `augmentedQuery`, `judgeCandidates`, `judgeKept`, `judgeDropped`, `resultWritten`, `augmentMs`, `augmentModel`, `augmentTokens`, `augmentCostUsd`, `recallMs`, `judgeMs`, `judgeModel`, `judgeTokens`, `judgeCostUsd`
 - `config.json` 비활성화 스위치
   - `memory`(기본값 참): 거짓이면 Claude Code와 `agy`의 모든 훅과 숨김 워커가 빈 응답과 `memory_disabled` 로그만 남기고 즉시 종료한다.
-  - `forkWorkers`(기본값 거짓): 참일 때에만 재작성 워커와 갈무리 워커를 실행한다.
-  - `forkWorkers`가 거짓이어도 회상·주입·판정 필터링·`rewrite` 로그, `claude-stop` 턴 기록, `claude-session-end` 종료 표시는 유지한다.
+  - `forkWorkers`(기본값 거짓): 참일 때에만 보강 검색 워커와 갈무리 워커를 실행한다.
+  - `forkWorkers`가 거짓이어도 회상·주입·판정 필터링·`augment` 로그, `claude-stop` 턴 기록, `claude-session-end` 종료 표시는 유지한다.
 - Claude Code 갈무리 워커
   - `claude-stop`은 턴 기록만 저장하고, `claude-pre-compact`와 `claude-session-end`는 턴을 기록하지 않고 갈무리 워커를 시작한다.
   - 메인 모델 계열이 `opus` 또는 `fable`일 때에만 작업 파일(`mem4j-gather-job-<트리거>-*.json`)을 생성한다.
@@ -172,7 +179,7 @@
   - 메인 세션 응답은 `message.id` 기준으로 중복을 제거해 한 번만 집계한다.
   - 로그의 턴 번호는 트랜스크립트의 사용자 프롬프트, 다른 세션에서 온 메시지(`<cross-session-message>`), 큐 주입(`queue-operation` `remove`) 순번에 대응시킨다.
     - 요청 중단 표시(`[Request interrupted by user`로 시작하는 메시지)는 프롬프트로 세지 않는다.
-- 화면은 세션 헤더, 카테고리별 집계 표(`main`, `judge`, `rewrite`, `distill`, 합계), 백그라운드 대 메인 비용 비율, 프롬프트별 타임라인으로 구성한다.
+- 화면은 세션 헤더, 카테고리별 집계 표(`main`, `judge`, `augment`, `distill`, 합계), 백그라운드 대 메인 비용 비율, 프롬프트별 타임라인으로 구성한다.
   - 타임라인은 최근 20개 프롬프트를 기본으로 보여 주고, 이전 프롬프트는 버튼으로 펼친다.
   - 턴마다 `main` 행은 토큰과 비용을 합쳐 한 행으로 만들고 해당 턴의 맨 위에 배치한다.
     - 비용을 계산하지 못한 응답이 하나라도 포함되면 합친 행에는 비용을 표시하지 않는다.
@@ -187,9 +194,12 @@
       - 같은 턴에 `skipped`가 아닌 `claude-user-prompt` 로그가 있을 때만 표시한다.
   - `PostToolUse` 주입 행은 `async`로 표시하고, 타임라인 행의 비용은 해당 행 배지와 같은 글자색으로 표시한다.
   - 판정 행에는 판정 모델이 버린 키와 중복으로 제외한 키를 함께 표시하며, 판정 없이 중복 키만 있으면 훅 행에 표시한다.
-- 비용은 모델별 API 단가표로 추산하며, `judge`는 로그의 `judgeCostUsd`를 그대로 사용한다.
-  - `rewrite` 워커는 100K 초과 `haiku` 단가를 적용하고, 과거 로그의 `cacheCreation` 단일 필드는 1시간 단가로 계산한다.
-  - 단가표에 없는 모델은 토큰 수만 표시하고 비용은 비워 둔다.
+- 비용은 모델별 API 단가표로 추산하며, `judge`는 `judgeCostUsd`를, 신규 `claude-augment-worker`는 `augmentCostUsd`를 그대로 사용한다.
+  - 신규 `claude-augment-worker` 행은 `augment` 배지로 표시한다.
+  - 과거 `claude-rewrite-worker` 로그와 `rewrite*` 필드도 `augment` 카테고리로 계속 읽는다.
+    - 이 과거 행에는 `fork` 배지와 100K 초과 `haiku` 단가 추산을 유지한다.
+  - 과거 로그의 `cacheCreation` 단일 필드는 1시간 단가로 계산한다.
+  - 단가표에 없는 모델은 토큰 수만 표시하고 비용은 출력하지 않는다.
 
 ## 훅 스모크 테스트
 

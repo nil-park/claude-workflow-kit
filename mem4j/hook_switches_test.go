@@ -154,9 +154,9 @@ func TestWorkersExitImmediatelyWhenSwitchDisabled(t *testing.T) {
 				t.Fatalf("gather worker entry = %+v, want skipped/%s", entry, tc.wantReason)
 			}
 
-			var rwEntry hookLogEntry
-			if checkWorkerSwitches(cfgPath, &rwEntry) || rwEntry.Status != "skipped" || rwEntry.Reason != tc.wantReason {
-				t.Fatalf("rewrite worker switch check = %+v, want skipped/%s", rwEntry, tc.wantReason)
+			var augEntry hookLogEntry
+			if checkWorkerSwitches(cfgPath, &augEntry) || augEntry.Status != "skipped" || augEntry.Reason != tc.wantReason {
+				t.Fatalf("augment worker switch check = %+v, want skipped/%s", augEntry, tc.wantReason)
 			}
 		})
 	}

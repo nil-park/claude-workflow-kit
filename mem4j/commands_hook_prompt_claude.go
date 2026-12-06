@@ -95,7 +95,7 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 	entry.JudgeCandidates = outcome.candidateKeys
 	entry.JudgeKept = outcome.keptKeys
 	entry.JudgeDropped = outcome.droppedKeys
-	entry.Rewrite = boolPtr(outcome.rewrite)
+	entry.Augment = boolPtr(outcome.augment)
 	if judgeErr != nil {
 		appendEntryError(entry, judgeErr)
 		fmt.Fprintln(stderr, "mem4j hook:", judgeErr)
@@ -112,8 +112,8 @@ func runClaudePromptHook(opts hookOptions, in promptHookInput, statePath string,
 		}
 	}
 
-	if shouldStartRewriteWorker(cfg, outcome.rewrite) {
-		launchRewriteWorker(opts, in, statePath, st, activeScopes, entry, stderr)
+	if shouldStartAugmentWorker(cfg, outcome.augment) {
+		launchAugmentWorker(opts, in, statePath, st, activeScopes, entry, stderr)
 	}
 
 	promptMsg := formatPromptContext(activeScopes, newR, outcome.keptStatements, outcome.keptEvents)
@@ -131,16 +131,16 @@ func isPeerPrompt(prompt string) bool {
 		strings.HasSuffix(trimmed, "</cross-session-message>")
 }
 
-func shouldStartRewriteWorker(cfg hookConfig, judgeRewrite bool) bool {
-	return cfg.forkWorkersEnabled() && judgeRewrite
+func shouldStartAugmentWorker(cfg hookConfig, judgeAugment bool) bool {
+	return cfg.forkWorkersEnabled() && judgeAugment
 }
 
-func launchRewriteWorker(opts hookOptions, in promptHookInput, statePath string, st sessionState, activeScopes []string, entry *hookLogEntry, stderr io.Writer) {
+func launchAugmentWorker(opts hookOptions, in promptHookInput, statePath string, st sessionState, activeScopes []string, entry *hookLogEntry, stderr io.Writer) {
 	if in.sessionID == "" || statePath == "" {
 		return
 	}
-	jobPath := rewriteJobPathForState(statePath, st.Turn.Index)
-	job := rewriteJob{
+	jobPath := augmentJobPathForState(statePath, st.Turn.Index)
+	job := augmentJob{
 		SessionID:      in.sessionID,
 		StatePath:      statePath,
 		TranscriptPath: in.transcriptPath,
@@ -155,12 +155,12 @@ func launchRewriteWorker(opts hookOptions, in promptHookInput, statePath string,
 		Threshold:      opts.threshold,
 		Limit:          opts.limit,
 	}
-	if err := saveRewriteJob(jobPath, job); err != nil {
+	if err := saveAugmentJob(jobPath, job); err != nil {
 		appendEntryError(entry, err)
 		fmt.Fprintln(stderr, "mem4j hook:", err)
 		return
 	}
-	if err := startDetachedRewriteWorker(jobPath); err != nil {
+	if err := startDetachedAugmentWorker(jobPath); err != nil {
 		_ = os.Remove(jobPath)
 		appendEntryError(entry, err)
 		fmt.Fprintln(stderr, "mem4j hook:", err)

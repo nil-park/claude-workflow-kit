@@ -22,19 +22,23 @@ func TestJudgeArgs(t *testing.T) {
 	}
 }
 
-func TestRewriteArgs(t *testing.T) {
+func TestAugmentArgs(t *testing.T) {
 	want := []string{
 		"-p",
-		"--resume", "sess-123",
-		"--fork-session",
 		"--model", "haiku",
 		"--no-session-persistence",
+		"--strict-mcp-config",
 		"--settings", DisableAllHooksSettings,
 		"--tools", "",
 		"--output-format", "json",
+		"--json-schema", AugmentSchema,
 	}
-	if got := RewriteArgs("sess-123"); !slices.Equal(got, want) {
-		t.Fatalf("RewriteArgs() =\n  %v\nwant:\n  %v", got, want)
+	got := AugmentArgs()
+	if !slices.Equal(got, want) {
+		t.Fatalf("AugmentArgs() =\n  %v\nwant:\n  %v", got, want)
+	}
+	if slices.Contains(got, "--resume") || slices.Contains(got, "--fork-session") {
+		t.Fatalf("AugmentArgs() must not fork session: %v", got)
 	}
 }
 
@@ -46,23 +50,23 @@ func TestParseJudgeOutput(t *testing.T) {
 	}{
 		{
 			name: "structured output with kept numbers",
-			raw:  `{"type":"result","is_error":false,"structured_output":{"keep":[1,3],"rewrite":true}}`,
-			want: JudgeResult{Keep: []int{1, 3}, Rewrite: true},
+			raw:  `{"type":"result","is_error":false,"structured_output":{"keep":[1,3],"augment":true}}`,
+			want: JudgeResult{Keep: []int{1, 3}, Augment: true},
 		},
 		{
 			name: "structured output empty keep",
-			raw:  `{"type":"result","is_error":false,"structured_output":{"keep":[],"rewrite":false}}`,
-			want: JudgeResult{Keep: []int{}, Rewrite: false},
+			raw:  `{"type":"result","is_error":false,"structured_output":{"keep":[],"augment":false}}`,
+			want: JudgeResult{Keep: []int{}, Augment: false},
 		},
 		{
 			name: "out-of-range numbers pass parser for caller mapping",
-			raw:  `{"type":"result","is_error":false,"structured_output":{"keep":[0,2,99],"rewrite":false}}`,
-			want: JudgeResult{Keep: []int{0, 2, 99}, Rewrite: false},
+			raw:  `{"type":"result","is_error":false,"structured_output":{"keep":[0,2,99],"augment":false}}`,
+			want: JudgeResult{Keep: []int{0, 2, 99}, Augment: false},
 		},
 		{
 			name: "fallback JSON in result",
-			raw:  `{"type":"result","is_error":false,"result":"{\"keep\":[2],\"rewrite\":false}"}`,
-			want: JudgeResult{Keep: []int{2}, Rewrite: false},
+			raw:  `{"type":"result","is_error":false,"result":"{\"keep\":[2],\"augment\":false}"}`,
+			want: JudgeResult{Keep: []int{2}, Augment: false},
 		},
 	}
 	for _, tc := range validCases {
@@ -71,7 +75,7 @@ func TestParseJudgeOutput(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseJudgeOutput failed: %v", err)
 			}
-			if !slices.Equal(got.Keep, tc.want.Keep) || got.Rewrite != tc.want.Rewrite {
+			if !slices.Equal(got.Keep, tc.want.Keep) || got.Augment != tc.want.Augment {
 				t.Fatalf("got %+v, want %+v", got, tc.want)
 			}
 		})
@@ -83,12 +87,12 @@ func TestParseJudgeOutput(t *testing.T) {
 	}{
 		{"invalid JSON", `not json`},
 		{"empty input", ``},
-		{"is_error true", `{"is_error":true,"result":"rate limited","structured_output":{"keep":[1],"rewrite":true}}`},
-		{"missing rewrite field", `{"is_error":false,"structured_output":{"keep":[1]}}`},
-		{"missing keep field", `{"is_error":false,"structured_output":{"rewrite":true}}`},
-		{"null keep field", `{"is_error":false,"structured_output":{"keep":null,"rewrite":false}}`},
+		{"is_error true", `{"is_error":true,"result":"rate limited","structured_output":{"keep":[1],"augment":true}}`},
+		{"missing augment field", `{"is_error":false,"structured_output":{"keep":[1]}}`},
+		{"missing keep field", `{"is_error":false,"structured_output":{"augment":true}}`},
+		{"null keep field", `{"is_error":false,"structured_output":{"keep":null,"augment":false}}`},
 		{"empty object", `{"is_error":false,"structured_output":{}}`},
-		{"wrong keep element type", `{"is_error":false,"structured_output":{"keep":["1"],"rewrite":true}}`},
+		{"wrong keep element type", `{"is_error":false,"structured_output":{"keep":["1"],"augment":true}}`},
 	}
 	for _, tc := range invalidCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -99,24 +103,31 @@ func TestParseJudgeOutput(t *testing.T) {
 	}
 }
 
-func TestParseRewriteOutput(t *testing.T) {
-	got, metrics, err := ParseRewriteOutput([]byte(`{"type":"result","is_error":false,"result":"  mem4j state lock retry on Windows  \n","usage":{"input_tokens":10,"cache_creation_input_tokens":20,"cache_read_input_tokens":300,"output_tokens":15},"total_cost_usd":0.12}`))
+func TestParseAugmentOutput(t *testing.T) {
+	got, metrics, err := ParseAugmentOutput([]byte(`{"type":"result","is_error":false,"structured_output":{"query":"  mem4j state lock retry on Windows  \n"},"usage":{"input_tokens":10,"cache_creation_input_tokens":20,"cache_read_input_tokens":300,"output_tokens":15},"total_cost_usd":0.0012}`))
 	if err != nil || got != "mem4j state lock retry on Windows" {
 		t.Fatalf("got (%q, %v), want trimmed query", got, err)
 	}
-	if metrics.Tokens != (TokenUsage{InputTokens: 10, CacheCreationInputTokens: 20, CacheReadInputTokens: 300, OutputTokens: 15}) || metrics.CostUSD != 0.12 {
+	if metrics.Tokens != (TokenUsage{InputTokens: 10, CacheCreationInputTokens: 20, CacheReadInputTokens: 300, OutputTokens: 15}) || metrics.CostUSD != 0.0012 {
 		t.Fatalf("unexpected metrics: %+v", metrics)
 	}
-	if _, _, err := ParseRewriteOutput([]byte(`{"is_error":true,"result":"failed"}`)); err == nil {
+	fallback, _, err := ParseAugmentOutput([]byte(`{"type":"result","is_error":false,"result":"{\"query\":\"fallback query\"}"}`))
+	if err != nil || fallback != "fallback query" {
+		t.Fatalf("fallback got (%q, %v), want fallback query", fallback, err)
+	}
+	if _, _, err := ParseAugmentOutput([]byte(`{"is_error":true,"result":"failed"}`)); err == nil {
 		t.Fatal("expected error when is_error is true")
 	}
-	if _, _, err := ParseRewriteOutput([]byte(`{bad`)); err == nil {
+	if _, _, err := ParseAugmentOutput([]byte(`{"is_error":false,"structured_output":{}}`)); err == nil {
+		t.Fatal("expected error when query field is missing")
+	}
+	if _, _, err := ParseAugmentOutput([]byte(`{bad`)); err == nil {
 		t.Fatal("expected error on malformed JSON")
 	}
 }
 
 func TestParseEnvelopeUsagePresentAbsentAndError(t *testing.T) {
-	_, absent, err := ParseJudgeOutput([]byte(`{"is_error":false,"structured_output":{"keep":[],"rewrite":false}}`))
+	_, absent, err := ParseJudgeOutput([]byte(`{"is_error":false,"structured_output":{"keep":[],"augment":false}}`))
 	if err != nil || !absent.Tokens.IsZero() || absent.CostUSD != 0 {
 		t.Fatalf("absent usage: metrics=%+v err=%v", absent, err)
 	}
@@ -131,7 +142,7 @@ func TestParseEnvelopeUsagePresentAbsentAndError(t *testing.T) {
 		t.Fatalf("bad payload usage: metrics=%+v err=%v", badPayload, err)
 	}
 
-	_, splitMetrics, err := ParseRewriteOutput([]byte(`{"is_error":false,"result":"q","usage":{"input_tokens":2,"cache_creation_input_tokens":36574,"cache_creation":{"ephemeral_5m_input_tokens":500,"ephemeral_1h_input_tokens":36074},"cache_read_input_tokens":10,"output_tokens":23}}`))
+	_, splitMetrics, err := ParseAugmentOutput([]byte(`{"is_error":false,"structured_output":{"query":"q"},"usage":{"input_tokens":2,"cache_creation_input_tokens":36574,"cache_creation":{"ephemeral_5m_input_tokens":500,"ephemeral_1h_input_tokens":36074},"cache_read_input_tokens":10,"output_tokens":23}}`))
 	if err != nil || splitMetrics.Tokens.CacheCreation5m() != 500 || splitMetrics.Tokens.CacheCreation1h() != 36074 {
 		t.Fatalf("cache creation split: metrics=%+v err=%v", splitMetrics, err)
 	}
@@ -158,7 +169,18 @@ func TestBuildJudgeInputIncludesScopesPromptAndNumberedCandidates(t *testing.T) 
 			t.Fatalf("BuildJudgeInput missing %q:\n%s", want, input)
 		}
 	}
-	if !strings.Contains(BuildRewriteInput("이거 왜 안됨?"), "이거 왜 안됨?") {
-		t.Fatal("BuildRewriteInput did not include raw prompt")
+	augInput := BuildAugmentInput([]AugmentTurn{
+		{User: "mem4j 상태 파일 잠금 확인해줘", Assistant: "hook_state_lock.go를 확인했습니다."},
+	}, "이거 왜 안됨?")
+	for _, want := range []string{
+		"<recent_turns>",
+		"mem4j 상태 파일 잠금 확인해줘",
+		"hook_state_lock.go를 확인했습니다.",
+		"<current_user_prompt>",
+		"이거 왜 안됨?",
+	} {
+		if !strings.Contains(augInput, want) {
+			t.Fatalf("BuildAugmentInput missing %q:\n%s", want, augInput)
+		}
 	}
 }

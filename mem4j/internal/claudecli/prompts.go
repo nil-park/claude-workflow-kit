@@ -9,8 +9,8 @@ import (
 //go:embed prompts/judge.md
 var judgeRolePrompt string
 
-//go:embed prompts/rewrite.md
-var rewriteRolePrompt string
+//go:embed prompts/augment.md
+var augmentRolePrompt string
 
 //go:embed prompts/gather.md
 var gatherRolePrompt string
@@ -58,8 +58,30 @@ func BuildJudgeInput(prompt string, activeScopes []string, candidates []JudgeCan
 	return b.String()
 }
 
-func BuildRewriteInput(prompt string) string {
-	return strings.TrimSpace(rewriteRolePrompt) + "\n\n<current_user_prompt>\n" + prompt + "\n</current_user_prompt>\n"
+type AugmentTurn struct {
+	User      string
+	Assistant string
+}
+
+func BuildAugmentInput(turns []AugmentTurn, prompt string) string {
+	var b strings.Builder
+	b.WriteString(strings.TrimSpace(augmentRolePrompt))
+	b.WriteString("\n\n<recent_turns>\n")
+	if len(turns) == 0 {
+		b.WriteString("(none)\n")
+	} else {
+		for i, t := range turns {
+			fmt.Fprintf(&b, "<turn index=\"%d\">\n<user>\n%s\n</user>\n", i+1, t.User)
+			if strings.TrimSpace(t.Assistant) != "" {
+				fmt.Fprintf(&b, "<assistant>\n%s\n</assistant>\n", t.Assistant)
+			}
+			b.WriteString("</turn>\n")
+		}
+	}
+	b.WriteString("</recent_turns>\n\n<current_user_prompt>\n")
+	b.WriteString(prompt)
+	b.WriteString("\n</current_user_prompt>\n")
+	return b.String()
 }
 
 func BuildGatherInput(turns []GatherTurnInput) string {

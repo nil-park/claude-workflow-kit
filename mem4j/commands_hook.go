@@ -31,8 +31,8 @@ func parseHookCommand(args []string, stdin io.Reader) (parsedCommand, error) {
 		return parseSessionStartHook(args[0], args[1:], stdin)
 	case "claude-user-prompt", "agy-pre-invocation":
 		return parsePromptHook(args[0], args[1:], stdin)
-	case "claude-rewrite-worker":
-		return parseRewriteWorkerHook(args[1:])
+	case "claude-augment-worker":
+		return parseAugmentWorkerHook(args[1:])
 	case "claude-distill-worker":
 		return parseGatherWorkerHook(args[1:])
 	case "claude-post-tool-use":

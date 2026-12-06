@@ -87,7 +87,7 @@ func formatPromptContext(activeScopes []string, reminders []Reminder, statements
 
 func formatAsyncPromptContext(activeScopes []string, query string, reminders []Reminder, statements []Statement, events []Event) string {
 	header := fmt.Sprintf(
-		"다음은 대화 맥락을 바탕으로 재작성한 질의로 사용자 공유 기억 저장소(mem4j)에서 추가 조회한 기억이다.\n재작성 질의: %s\n",
+		"다음은 대화 맥락을 바탕으로 만든 보강 검색 질의로 사용자 공유 기억 저장소(mem4j)에서 추가 조회한 기억이다.\n보강 검색 질의: %s\n",
 		strings.TrimSpace(query),
 	)
 	return formatPromptBody(header, activeScopes, reminders, statements, events)

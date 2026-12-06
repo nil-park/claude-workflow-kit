@@ -15,7 +15,7 @@ type judgeOutcome struct {
 	candidateKeys  []string
 	keptKeys       []string
 	droppedKeys    []string
-	rewrite        bool
+	augment        bool
 	judgeMs        int64
 	metrics        claudecli.CallMetrics
 }
@@ -88,7 +88,7 @@ func applyJudgeKeep(statements []Statement, events []Event, keep []int) ([]State
 }
 
 // runJudgeFilter filters Statement and Event candidates via judgeFn. On any
-// error it fails open: all candidates are kept and rewrite stays false.
+// error it fails open: all candidates are kept and augment stays false.
 func runJudgeFilter(
 	ctx context.Context,
 	prompt string,
@@ -107,7 +107,7 @@ func runJudgeFilter(
 			keptEvents:     events,
 			candidateKeys:  candidateKeys,
 			keptKeys:       candidateKeys,
-			rewrite:        false,
+			augment:        false,
 			judgeMs:        elapsed,
 			metrics:        metrics,
 		}, err
@@ -119,7 +119,7 @@ func runJudgeFilter(
 		candidateKeys:  candidateKeys,
 		keptKeys:       keptKeys,
 		droppedKeys:    droppedKeys,
-		rewrite:        res.Rewrite,
+		augment:        res.Augment,
 		judgeMs:        elapsed,
 		metrics:        metrics,
 	}, nil
