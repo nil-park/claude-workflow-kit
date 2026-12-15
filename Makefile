@@ -31,6 +31,8 @@ format:
 	@for m in $(GO_MODULES); do (cd $$m && go test ./...) || exit 1; done
 	@echo -e "\n$(BG_GREEN)$(FG_WHITE)$(FG_BOLD) claude plugin validate $(RESET)\n"
 	@claude plugin validate .
+	@echo -e "\n$(BG_YELLOW)$(FG_BLACK)$(FG_BOLD) anti-claudeism $(RESET)\n"
+	@uv run python plugins/project-skills-bootstrap/skills/bootstrap-anti-claudeism/anti_claudeism.py -r . --check-unused-quotes
 
 # 고치지 않고 검사만 한다.
 test:
