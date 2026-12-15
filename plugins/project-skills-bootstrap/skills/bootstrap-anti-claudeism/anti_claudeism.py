@@ -116,6 +116,15 @@ def _resolved(path: Path) -> Path:
         return path
 
 
+def _is_same_file(first: Path, second: Path) -> bool:
+    if _resolved(first) == _resolved(second):
+        return True
+    try:
+        return first.samefile(second)
+    except OSError:
+        return False
+
+
 def read_text(path: Path) -> str | None:
     """텍스트로 읽히면 NFC로 정규화해 돌려주고, 아니면 None. 사전과 판정 대상이 함께 쓴다."""
     try:
@@ -156,7 +165,7 @@ def _read_json(path: Path, *, strict: bool = False) -> object:
             raise DictionaryError(str(path))
         return _MISSING
     try:
-        return json.loads(text)
+        return json.loads(text.lstrip("\ufeff"))
     except ValueError as error:
         _warn(f"{path}가 JSON으로 읽히지 않는다: {error}")
         if strict:
@@ -541,10 +550,7 @@ def _parse_cli(argv: list[str]) -> CliOptions:
     targets = dict.fromkeys((_resolved(path) for path in files), True)
     for directory in directories:
         for path in files_under(directory):
-            resolved = _resolved(path)
-            if resolved_project_dict is not None and resolved == resolved_project_dict:
-                continue
-            targets.setdefault(resolved, False)
+            targets.setdefault(_resolved(path), False)
     return CliOptions(targets, resolved_project_dict, check_unused_quotes)
 
 
@@ -581,6 +587,8 @@ def cli_main(argv: list[str]) -> int:
     used_quotes: set[QuoteException] = set()
     finding_lines: list[str] = []
     for path, named in options.targets.items():
+        if not named and _is_same_file(path, project_dict_path):
+            continue
         # `-r`로 모은 이미지 같은 파일마다 경고하면 경고가 지나치게 많아지므로, 직접 지정한 파일만 경고한다.
         if named and read_text(path) is None:
             _warn(f"{_skip_reason(path)} 건너뛴다: {path}")

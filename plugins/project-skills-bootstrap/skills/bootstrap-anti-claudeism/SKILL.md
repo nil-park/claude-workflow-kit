@@ -52,7 +52,7 @@ description: >-
 
    - **에이전트 지침 방식을 선택한 경우**
      1. 프로젝트별 사전을 둘 경로를 사용자에게 묻는다(기본값: `.claude/claudeism-dictionary.json`).
-        - 기본 경로가 아닌 위치를 고르면 아래 실행 명령에 `--project-dict <선택한 경로>`를 붙인다.
+        - 기본 경로가 아닌 위치를 고르면 아래 실행 명령에 `--project-dict "<선택한 경로>"`를 붙인다.
         - 선택한 경로에 파일이 없으면 빈 배열 `[]`로 만든다.
      2. 프로젝트 루트에 `Makefile`이 있고 `format` 타깃이 정의되어 있는지 확인한다.
         - `format` 타깃이 있으면 아래 명령을 `format` 타깃에 추가하고, `AGENTS.md`·`CLAUDE.md`에 `make format` 실행을 명시한다.
@@ -81,6 +81,7 @@ description: >-
      - 설치본 사전 전체는 다음 업데이트에 교체된다.
    - 원하는 파일만 바로 검사하려면 프로젝트 루트에서 아래 명령을 실행한다.
      - `-f`는 지정한 파일을, `-r`은 `.gitignore`에 걸리지 않는 파일을 모두 검사한다.
+     - 기본 경로가 아닌 프로젝트 사전을 골랐다면 안내 명령에도 `--project-dict "<선택한 경로>"`를 함께 적는다.
 
      ```bash
      python3 .agents/skills/anti-claudeism/anti_claudeism.py -f README.md
