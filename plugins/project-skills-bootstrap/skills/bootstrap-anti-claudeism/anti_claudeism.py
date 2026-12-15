@@ -570,7 +570,11 @@ def cli_main(argv: list[str]) -> int:
         reconfigure(encoding="utf-8")
     options = _parse_cli(argv)
     root = project_root() or _resolved(Path.cwd())
-    project_dict_path = options.project_dict or (root / ".claude" / DICTIONARY_NAME)
+    default_project_dict = root / ".claude" / DICTIONARY_NAME
+    project_dict_path = options.project_dict or default_project_dict
+    exempt_dicts = [default_project_dict]
+    if options.project_dict is not None:
+        exempt_dicts.append(options.project_dict)
     strict_paths: list[Path] = []
     if options.project_dict is not None:
         strict_paths.append(options.project_dict)
@@ -587,7 +591,7 @@ def cli_main(argv: list[str]) -> int:
     used_quotes: set[QuoteException] = set()
     finding_lines: list[str] = []
     for path, named in options.targets.items():
-        if not named and _is_same_file(path, project_dict_path):
+        if not named and any(_is_same_file(path, dict_path) for dict_path in exempt_dicts):
             continue
         # `-r`로 모은 이미지 같은 파일마다 경고하면 경고가 지나치게 많아지므로, 직접 지정한 파일만 경고한다.
         if named and read_text(path) is None:

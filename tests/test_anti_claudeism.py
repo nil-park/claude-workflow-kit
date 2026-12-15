@@ -1190,6 +1190,15 @@ def test_cli_skips_hardlinked_alias_of_default_project_dict_in_recursive_scan(
     assert code == anti_claudeism.EXIT_FOUND
     assert out == '.claude/claudeism-dictionary.json  미사용 quote: "미국 경제의 소비자 물가"\n'
 
+    # --project-dict를 지정한 경우에도 기본 프로젝트 사전의 별칭은 재귀 검사에서 제외한다.
+    custom_dict = write_dictionary(
+        cli_env / "docs" / "custom rules.json",
+        [{"quote": "미국 경제의 소비자 물가", "reason": "문서에 없는 예외"}],
+    )
+    code, out = run_cli(["-r", "docs", "--project-dict", str(custom_dict), "--check-unused-quotes"], capsys)
+    assert code == anti_claudeism.EXIT_FOUND
+    assert out == 'docs/custom rules.json  미사용 quote: "미국 경제의 소비자 물가"\n'
+
 
 def test_cli_reads_utf8_bom_project_dictionary(cli_env: Path, capsys: pytest.CaptureFixture[str]) -> None:
     bom_dict = cli_env / "docs" / "bom.json"
