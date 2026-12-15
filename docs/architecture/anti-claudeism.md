@@ -20,7 +20,7 @@ flowchart TD
   empty -->|없음| pass
   empty -->|있음| mask["마크다운 인용 줄과 ⁌⁍ 구간 제외"]
   mask --> scan["사전 매칭"]
-  scan --> filter["ok 항목과 일치하는 탐지 결과 제외"]
+  scan --> filter["ok 항목과 quote 구간에 해당하는 탐지 결과 제외"]
   filter --> match{"남은 탐지 결과"}
   match -->|없음| pass
   match -->|있음| report["additionalContext 출력"]
@@ -63,12 +63,16 @@ flowchart TD
 
 ### 문구
 
-- 출력은 머리말 한 줄, 빈 줄, 탐지 결과 순서로 구성된다.
-- 머리말에는 Claude에게 주는 지시가 두 가지 들어 있다.
+- 탐지 결과가 있으면 머리말 한 줄, 빈 줄, 탐지 결과 순서로 출력한다.
+- 머리말에는 에이전트에게 주는 지시가 두 가지 들어 있다.
   - 지적된 낱말만 바꾸지 말고 문장을 새로 쓴다.
-  - 지적이 유효했다면 `anti-claudeism` Skill 본문을 다시 읽고, 이번 턴에 고친 파일을 모두 퇴고한다.
+  - 지적이 유효했다면 `anti-claudeism` Skill 본문을 다시 읽고 파일을 퇴고한다.
+    - Stop Hook 실행에서는 이번 턴에 고친 파일을, 명령줄 실행에서는 검사 대상 파일을 퇴고하라고 안내한다.
 - 탐지 결과는 한 건에 한 줄씩 쓴다.
   - 같은 표현이 여러 곳에서 탐지되면 위치마다 따로 쓴다.
+- `--check-unused-quotes`에서 미사용 `quote`가 나오면 한 줄씩 출력한다.
+  - 형식은 `<사전 경로>  미사용 quote: "<quote>"`이다.
+  - 탐지 결과와 함께 나오면 빈 줄 뒤에 이어 쓰고, 미사용 `quote`만 있으면 머리말 없이 출력한다.
 
 아래 예시에서는 머리말과 빈 줄을 생략했다.
 
@@ -89,6 +93,9 @@ docs/queue.md:31  "재수출"이 re-export의 직역으로 쓰였다면 수정�
 ## 사전
 
 - Claude가 실제로 잘못 사용한 표현만 사전에 넣는다.
+- 사전 배열에는 탐지 항목과 문장·절 예외 항목을 함께 담는다.
+
+### 탐지 항목
 
 | 필드   | 내용                 |
 | ------ | -------------------- |
@@ -103,6 +110,19 @@ docs/queue.md:31  "재수출"이 re-export의 직역으로 쓰였다면 수정�
 - `use`가 비어 있으면 대체 표현 없이 지적만 한다.
   - 대체 표현이 문맥마다 달라지는 항목은 `use`를 비운다.
 
+### 예외 항목
+
+| 필드     | 내용                        |
+| -------- | --------------------------- |
+| `quote`  | 탐지에서 제외할 문장이나 절 |
+| `reason` | 예외로 등록한 사유          |
+
+- `quote`가 비어 있으면 건너뛴다.
+- `quote`와 파일 본문에서 연속된 공백과 줄바꿈은 모두 공백 한 칸으로 취급해 일치 여부를 판정한다.
+- 탐지된 문자열이 `quote`와 일치한 구간 안에 완전히 포함되면 그 탐지 결과를 제외한다.
+- 여러 사전 파일의 `quote` 항목은 모두 합쳐 적용하며, 같은 `quote`가 겹치면 한 번만 유지한다.
+- `reason`은 예외 사유를 기록하는 용도이며 매칭에는 영향을 주지 않는다.
+
 ### 사전 파일
 
 - `anti_claudeism.py`는 Hook으로 실행할 때와 명령줄에서 실행할 때 모두 아래 사전 파일 세 개를 순서대로 읽어 합친다.
@@ -115,6 +135,9 @@ docs/queue.md:31  "재수출"이 re-export의 직역으로 쓰였다면 수정�
 | 3    | `<프로젝트 루트>/.claude/claudeism-dictionary.json`         | 이 프로젝트           |
 
 - 2번이나 3번 파일이 없으면 오류 없이 건너뛴다.
+- 명령줄에서 `--project-dict <경로>`를 지정하면 3번 파일 대신 지정한 파일을 프로젝트별 사전으로 읽는다.
+  - 지정한 파일이 없거나 사전 배열로 읽히지 않으면 종료 코드 2로 끝낸다.
+  - 지정한 파일은 `-r` 검사 대상에서 제외한다.
 - 프로젝트 루트는 `CLAUDE_PROJECT_DIR`이 가리키는 경로다.
   - 명령줄에서 실행할 때 `CLAUDE_PROJECT_DIR`이 없으면 현재 작업 디렉터리를 프로젝트 루트로 삼는다.
 
@@ -122,16 +145,18 @@ docs/queue.md:31  "재수출"이 re-export의 직역으로 쓰였다면 수정�
 
 ```bash
 python3 anti_claudeism.py -f docs/queue.md README.md
-python3 anti_claudeism.py -r docs
+python3 anti_claudeism.py -r . --check-unused-quotes
+python3 anti_claudeism.py -r . --project-dict docs/claudeism-dictionary.json --check-unused-quotes
 ```
 
-| 옵션                       | 검사 대상                                                                 |
-| -------------------------- | ------------------------------------------------------------------------- |
-| `-f`, `--file <경로>`      | 지정한 파일. 확장자와 파일 이름을 가리지 않는다                           |
-| `-r`, `--recursive <경로>` | 디렉터리 아래에서 `.gitignore`에 걸리지 않는 파일. 확장자를 가리지 않는다 |
+| 옵션                       | 내용                                                                                    |
+| -------------------------- | --------------------------------------------------------------------------------------- |
+| `-f`, `--file <경로>`      | 검사할 파일. 확장자와 파일 이름을 가리지 않는다                                         |
+| `-r`, `--recursive <경로>` | 디렉터리 아래에서 `.gitignore`에 걸리지 않는 파일. 확장자를 가리지 않는다               |
+| `--project-dict <경로>`    | 기본 프로젝트 사전 대신 읽을 사전 파일 경로                                             |
+| `--check-unused-quotes`    | 프로젝트별 사전의 `quote` 가운데 이번 검사에서 어떤 탐지 결과도 제외하지 못한 항목 보고 |
 
-- 두 옵션은 함께 쓸 수 있다.
-- 한 옵션에 경로를 여러 개 지정할 수 있다.
+- `-f`와 `-r`은 함께 쓸 수 있으며, 각 옵션에 경로를 여러 개 지정할 수 있다.
 - 같은 파일을 여러 번 지정해도 한 번만 검사한다.
   - `-f`로 지정한 파일이 `-r`로 모은 파일에 다시 들어 있는 경우도 여기에 해당한다.
 - `-r`은 `git ls-files --cached --others --exclude-standard`로 파일을 모아 경로 순서대로 검사한다.
@@ -139,19 +164,24 @@ python3 anti_claudeism.py -r docs
   - `git ls-files`가 실패하면 `.git` 디렉터리만 빼고 모든 파일을 모은다.
     - 디렉터리가 git 작업 트리 밖에 있거나, `git`이 없거나, git이 저장소 접근을 거부한 경우가 여기에 해당한다.
     - 이때 `.gitignore`를 적용하지 않았다는 경고와 실패 이유를 stderr에 남긴다.
-- `-r`은 이름이 `claudeism-dictionary.json`이나 `test_anti_claudeism.py`인 파일을 건너뛴다.
-  - 이 두 파일도 `-f`로 지정하면 검사한다.
+- `-r`은 이름이 `claudeism-dictionary.json`이나 `test_anti_claudeism.py`인 파일과 `--project-dict`로 지정한 파일을 건너뛴다.
+  - 이 파일들도 `-f`로 직접 지정하면 검사한다.
+- `--check-unused-quotes`는 `-r`과 함께 사용할 때 프로젝트별 사전의 `quote` 항목만 검사한다.
+  - `-f`만 지정하고 `-r`을 지정하지 않으면 인자 오류(종료 코드 2)로 끝낸다.
+  - 기본 프로젝트 사전이 존재하지만 사전 배열로 읽히지 않으면 종료 코드 2로 끝낸다.
+  - 설치본 공용 사전과 사용자 전역 사전의 `quote`는 검사하지 않는다.
+  - 대상 파일에서 나타나지 않았거나, 나타나더라도 어떤 탐지 결과도 제외하지 못한 `quote`를 미사용으로 보고한다.
 - 인용 줄과 `⁌⁍` 구간을 제외하는 규칙, 1MB 상한, 인코딩 규칙은 Hook과 같다.
   - `-f`로 지정한 파일이 1MB를 넘거나 텍스트로 읽히지 않으면, 건너뛴 이유를 stderr에 경고로 남긴다.
   - `-r`로 모은 파일은 같은 경우에 경고 없이 건너뛴다.
-- 탐지 결과를 stdout에 쓴다.
+- 탐지 결과와 미사용 `quote` 보고를 stdout에 쓴다.
   - 출력의 구성과 문구는 [문구](#문구) 절과 같다.
   - stdout과 stderr에는 UTF-8 바이트를 쓴다.
 
 | 종료 코드 | 조건                                                             |
 | --------- | ---------------------------------------------------------------- |
-| 0         | 탐지 결과 없음                                                   |
-| 1         | 탐지 결과 있음                                                   |
+| 0         | 탐지 결과와 미사용 `quote` 없음                                  |
+| 1         | 탐지 결과 또는 미사용 `quote` 있음                               |
 | 2         | 인자 오류, 없는 경로, 탐지 항목이 없는 사전, 실행 중 발생한 예외 |
 
 ## Skill
@@ -167,10 +197,20 @@ python3 anti_claudeism.py -r docs
 ## 설치
 
 - 설치는 `project-skills-bootstrap` 플러그인의 `bootstrap-anti-claudeism` Skill이 맡는다.
-  - Skill 본문, Hook 스크립트, 사전을 `.agents/skills/anti-claudeism/`에 함께 설치한다.
-  - 프로젝트의 `.claude/settings.json`에서 `hooks.Stop`에 Hook을 등록한다.
+  - Skill 본문, 스크립트, 사전을 `.agents/skills/anti-claudeism/`에 함께 설치한다.
+  - `.claude/skills/anti-claudeism`에 `.agents/skills/anti-claudeism/`을 가리키는 심볼릭 링크를 만든다.
+- 설치할 때 아래 두 실행 방식 가운데 하나를 사용자와 정한다.
+  - **Stop Hook 방식**: 프로젝트의 `.claude/settings.json`에서 `hooks.Stop`에 Hook을 등록한다.
     - 명령: `python3 "${CLAUDE_PROJECT_DIR}/.agents/skills/anti-claudeism/anti_claudeism.py"`
     - 타임아웃: 10초
-- `.claude/skills/anti-claudeism`은 `.agents/skills/anti-claudeism/`을 가리키는 심볼릭 링크다.
-- Hook 스크립트는 `anti_claudeism.py` 한 파일이다.
-  - `coding-standards`의 200줄 규칙은 Hook 스크립트에 적용하지 않는다.
+  - **에이전트 지침 방식**: 명령줄 실행을 `Makefile`이나 에이전트 지침 파일에 등록한다.
+    - `Makefile`에 `format` 타깃이 있으면 `anti_claudeism.py -r . --check-unused-quotes`를 추가한다.
+      - `AGENTS.md`나 `CLAUDE.md`에는 `make format` 실행을 명시한다.
+    - `Makefile`이 없거나 `format` 타깃이 없으면 `AGENTS.md`나 `CLAUDE.md`에 명령줄 실행을 직접 적는다.
+      - 명령: `python3 .agents/skills/anti-claudeism/anti_claudeism.py -r .`
+    - 프로젝트별 사전을 둘 경로를 사용자에게 묻는다.
+      - 기본 경로(`.claude/claudeism-dictionary.json`)가 아니면 명령에 `--project-dict <경로>`를 붙인다.
+    - 에이전트 지침 파일에는 오탐을 `quote`로 등록하기 전에 사용자 확인을 받는 규칙을 함께 적는다.
+- 업데이트할 때는 현재 프로젝트의 실행 방식을 감지해 유지하거나, 사용자 요청에 따라 전환한다.
+- 스크립트는 `anti_claudeism.py` 한 파일이다.
+  - `coding-standards`의 200줄 규칙은 스크립트에 적용하지 않는다.

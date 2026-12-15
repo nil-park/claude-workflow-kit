@@ -1,0 +1,14 @@
+[
+  {
+    "quote": "docs/queue.md:12  \"소비자\"가 컴퓨터 용어에서 consumer의 직역으로 쓰였다면 \"컨슈머\"로 수정한다.",
+    "reason": "anti-claudeism 출력 형식 예시 문구다."
+  },
+  {
+    "quote": "docs/queue.md:31  \"재수출\"이 re-export의 직역으로 쓰였다면 수정한다.",
+    "reason": "anti-claudeism 출력 형식 예시 문구다."
+  },
+  {
+    "quote": "호출 명령 끝에는 반드시 `< /dev/null`을 붙여 표준 입력을 닫는다.",
+    "reason": "표준 입력 스트림을 실제로 닫는 동작을 가리킨다."
+  }
+]

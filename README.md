@@ -17,20 +17,21 @@
   - Claude Code 전용인 `multi-session` 계열 스킬과 `duo-session`은 심볼릭 링크 없이 `.claude/skills/`에 쓴다.
 - 부트스트랩 스킬은 플러그인 이름을 네임스페이스로 붙여 부른다.
 - GitHub용과 GitLab용 템플릿이 모두 들어 있으므로, 플랫폼마다 다른 플러그인을 고를 필요가 없다.
-- `bootstrap-anti-claudeism`은 스킬과 함께 Stop 훅을 설치하고, 그 훅을 프로젝트의 `.claude/settings.json`에 등록한다.
+- `bootstrap-anti-claudeism`은 스킬과 검사 스크립트를 설치한다.
+  - 사용자 선택에 따라 Stop 훅이나 `Makefile`·에이전트 지침에 실행을 등록한다.
 
-| 명령                                                   | 설명                                                                                                              |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `/project-skills-bootstrap:bootstrap`                  | 설치된 스킬이 없으면 일괄 설치 대상 스킬을 설치하고, 있으면 설치된 스킬만 업데이트                                |
-| `/project-skills-bootstrap:bootstrap-work-cycle`       | 작성-리뷰 사이클 스킬을 프로젝트에 설치                                                                           |
-| `/project-skills-bootstrap:bootstrap-coding-standards` | 코드 기준 스킬을 프로젝트에 설치                                                                                  |
-| `/project-skills-bootstrap:bootstrap-docs-standards`   | 문서·주석 기준 스킬을 프로젝트에 설치                                                                             |
-| `/project-skills-bootstrap:bootstrap-scratch-dir`      | 스크래치 디렉터리 규약 스킬을 프로젝트에 설치                                                                     |
-| `/project-skills-bootstrap:bootstrap-fluent-korean`    | 외부 `fluent-korean` 마켓플레이스 등록 및 출력 스타일 활성화                                                      |
-| `/project-skills-bootstrap:bootstrap-git-workflow`     | 브랜치·PR/MR 워크플로 스킬을 프로젝트에 설치 (일괄 설치 미포함)                                                   |
-| `/project-skills-bootstrap:bootstrap-anti-claudeism`   | Claude 한국어 문체 교정 스킬과 Stop 훅을 프로젝트에 설치 (일괄 설치 미포함)                                       |
-| `/project-skills-bootstrap:bootstrap-multi-session`    | 여러 세션에 작업을 나눠 맡기는 오케스트레이션 스킬을 peer CLI별로 설치 (일괄 설치 미포함)                         |
-| `/project-skills-bootstrap:bootstrap-duo-session`      | agy가 편집하고 Claude Code가 지시·리뷰하며 `claude-queue`로 통신하는 `duo-session` 스킬을 설치 (일괄 설치 미포함) |
+| 명령                                                   | 설명                                                                                                               |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `/project-skills-bootstrap:bootstrap`                  | 설치된 스킬이 없으면 일괄 설치 대상 스킬을 설치하고, 있으면 설치된 스킬만 업데이트                                 |
+| `/project-skills-bootstrap:bootstrap-work-cycle`       | 작성-리뷰 사이클 스킬을 프로젝트에 설치                                                                            |
+| `/project-skills-bootstrap:bootstrap-coding-standards` | 코드 기준 스킬을 프로젝트에 설치                                                                                   |
+| `/project-skills-bootstrap:bootstrap-docs-standards`   | 문서·주석 기준 스킬을 프로젝트에 설치                                                                              |
+| `/project-skills-bootstrap:bootstrap-scratch-dir`      | 스크래치 디렉터리 규약 스킬을 프로젝트에 설치                                                                      |
+| `/project-skills-bootstrap:bootstrap-fluent-korean`    | 외부 `fluent-korean` 마켓플레이스 등록 및 출력 스타일 활성화                                                       |
+| `/project-skills-bootstrap:bootstrap-git-workflow`     | 브랜치·PR/MR 워크플로 스킬을 프로젝트에 설치 (일괄 설치 미포함)                                                    |
+| `/project-skills-bootstrap:bootstrap-anti-claudeism`   | Claude 한국어 문체 교정 스킬과 검사 스크립트(Stop 훅 또는 에이전트 지침 방식)를 프로젝트에 설치 (일괄 설치 미포함) |
+| `/project-skills-bootstrap:bootstrap-multi-session`    | 여러 세션에 작업을 나눠 맡기는 오케스트레이션 스킬을 peer CLI별로 설치 (일괄 설치 미포함)                          |
+| `/project-skills-bootstrap:bootstrap-duo-session`      | agy가 편집하고 Claude Code가 지시·리뷰하며 `claude-queue`로 통신하는 `duo-session` 스킬을 설치 (일괄 설치 미포함)  |
 
 - 설치된 스킬 사이의 의존 관계: [docs/architecture/component-dependency.md](docs/architecture/component-dependency.md)
 - `anti-claudeism` 스킬과 훅의 동작: [docs/architecture/anti-claudeism.md](docs/architecture/anti-claudeism.md)
@@ -148,11 +149,9 @@ claude plugin update user-tools-bootstrap@claude-workflow-kit
 
 ```bash
 python3 .agents/skills/anti-claudeism/anti_claudeism.py -f README.md docs/guide.md
-python3 .agents/skills/anti-claudeism/anti_claudeism.py -r .
+python3 .agents/skills/anti-claudeism/anti_claudeism.py -r . --check-unused-quotes
 ```
 
-- `-f`는 지정한 파일을 검사한다.
-- `-r`은 디렉터리 아래에서 `.gitignore`에 걸리지 않는 파일을 모두 검사한다.
 - 옵션과 종료 코드: [docs/architecture/anti-claudeism.md](docs/architecture/anti-claudeism.md#명령줄-실행)
 
 ## Codex 설정
@@ -166,7 +165,7 @@ codex plugin add project-skills-bootstrap@claude-workflow-kit
 
 - 부트스트랩 스킬은 `$project-skills-bootstrap:bootstrap`처럼 `$`를 붙여 부른다.
 - Codex에는 출력 스타일이 없으므로, fluent-korean의 규칙은 `~/.codex/AGENTS.md`에 넣는다.
-- anti-claudeism 훅은 Codex에서 동작하지 않는다.
+- anti-claudeism Stop 훅은 Codex에서 동작하지 않으므로, 에이전트 지침(`make format`·CLI) 방식을 사용한다.
 - multi-session, duo-session 스킬은 Claude Code 전용이므로 Codex에서 쓸 수 없다.
 - Codex 지원의 전제: [docs/development/codex-support.md](docs/development/codex-support.md)
 

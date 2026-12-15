@@ -24,8 +24,8 @@
 
 - 문서·코드 작성 기준, 브랜치와 PR 규약, 작성-리뷰 사이클 같은 작업 기준은 리포지토리 스킬이 아니라 mem4j 스코프에서 불러온다.
   - `plugins/project-skills-bootstrap/`의 스킬은 다른 프로젝트에 배포하는 원본이므로, 이 리포지토리의 `.claude/skills/`에 설치하지 않는다.
-- Stop 훅이 `anti-claudeism` 스킬 본문을 다시 읽으라고 안내하면, 이 리포지토리에서는 mem4j `한국어 문체 교정` 스코프의 지침을 다시 불러온다.
-  - 훅 스크립트는 배포 원본이라 안내 문구에 다른 프로젝트 기준의 스킬 이름이 남아 있다.
+- `anti_claudeism.py`가 `anti-claudeism` 스킬 본문을 다시 읽으라고 안내하면, 이 리포지토리에서는 mem4j `한국어 문체 교정` 스코프의 지침을 다시 불러온다.
+  - 스크립트는 배포 원본이라 안내 문구에 다른 프로젝트 기준의 스킬 이름이 남아 있다.
 
 ## 개발 규약
 
@@ -37,6 +37,8 @@
 - Markdown, JSON, YAML 파일은 Prettier로 포매팅한다.
   - 해당 파일을 고친 뒤에는 `npx prettier`를 부르는 `make format`을 실행한다.
 - `main`에 커밋하기 전이나 PR의 마지막 단계에서 `make format`을 한 번 실행해 포매팅 변경만 따로 커밋하지 않도록 한다.
+  - `make format`은 `anti_claudeism.py -r . --check-unused-quotes`로 한국어 문체와 미사용 `quote` 예외도 함께 검사한다.
+  - 오탐을 `.claude/claudeism-dictionary.json`의 `quote` 예외로 등록할 때는 반드시 사용자에게 먼저 확인받는다.
 - `.prettierignore`는 빌드 산출물과 도구 디렉터리를 제외한다.
   - 해당 확장자를 내보내는 빌드·생성 경로가 새로 생기면 `.prettierignore`에 추가한다.
 - Prettier Markdown 주의 사항: 줄바꿈한 산문 줄이 `+`, `-`, `*`로 시작하면 Prettier가 그 기호를 목록 기호로 읽는다.
