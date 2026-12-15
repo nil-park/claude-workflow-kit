@@ -23,7 +23,8 @@ description: >-
    심볼릭 링크를 만든다.
 3. 사용자에게 아래 두 실행 방식 가운데 하나를 선택받는다.
    - **Stop 훅 방식**: Claude Code의 `.claude/settings.json`에 Stop 훅을 등록한다.
-   - **에이전트 지침 방식**: `Makefile`의 `format` 타깃 또는 `AGENTS.md`·`CLAUDE.md`에 명령줄 실행을 등록한다. Claude Code뿐 아니라 `agy`나 Codex에서도 동작한다.
+   - **에이전트 지침 방식**: `Makefile`의 `format` 타깃이나 지침 파일에 명령줄 실행을 등록한다.
+     - Claude Code뿐 아니라 `agy`나 Codex에서도 동작한다.
 4. 선택한 방식에 따라 설정을 반영한다.
    - **Stop 훅 방식을 선택한 경우**
      1. `.claude/settings.json`을 읽는다. 파일이 없으면 빈 객체 `{}`로 시작한다.
@@ -55,11 +56,16 @@ description: >-
         - 선택한 경로에 파일이 없으면 빈 배열 `[]`로 만든다.
      2. 프로젝트 루트에 `Makefile`이 있고 `format` 타깃이 정의되어 있는지 확인한다.
         - `format` 타깃이 있으면 아래 명령을 `format` 타깃에 추가하고, `AGENTS.md`·`CLAUDE.md`에 `make format` 실행을 명시한다.
-        - `Makefile`이나 `format` 타깃이 없으면 `AGENTS.md`·`CLAUDE.md`에 아래 명령의 실행을 직접 적는다.
 
-        ```bash
-        python3 .agents/skills/anti-claudeism/anti_claudeism.py -r . --check-unused-quotes
-        ```
+          ```bash
+          python3 .agents/skills/anti-claudeism/anti_claudeism.py -r . --check-unused-quotes
+          ```
+
+        - `Makefile`이 없거나 `format` 타깃이 없으면 `AGENTS.md`·`CLAUDE.md`에 아래 명령의 실행을 직접 적는다.
+
+          ```bash
+          python3 .agents/skills/anti-claudeism/anti_claudeism.py -r .
+          ```
 
      3. `AGENTS.md`·`CLAUDE.md`에 "오탐을 프로젝트 사전의 `quote` 예외로 등록할 때는 반드시 사용자에게 먼저 확인받는다"는 규칙을 함께 적는다.
 
@@ -71,8 +77,10 @@ description: >-
        `0 hooks configured`로 나오면 `claude --resume`으로 세션을 다시 켠다.
      - 훅은 `Write`·`Edit`·`MultiEdit`·`NotebookEdit`으로 고친 파일만 검사한다. auto mode는
        Bash로 파일을 고치라고 지시하므로 그 모드에서는 훅이 검사 대상을 받지 못한다.
-   - 프로젝트에서만 쓸 사전 항목(`term`·`as`·`use` 및 문장·절 예외 `quote`·`reason`)은 프로젝트별 사전에 적는다. 설치본 사전 전체는 다음 업데이트에 교체된다.
-   - 원하는 파일만 바로 검사하려면 프로젝트 루트에서 아래 명령을 실행한다. `-f`는 지정한 파일을, `-r`은 디렉터리 아래에서 `.gitignore`에 걸리지 않는 파일을 모두 검사한다.
+   - 프로젝트에서만 쓸 사전 항목(`term`·`as`·`use` 및 예외 `quote`·`reason`)은 프로젝트별 사전에 적는다.
+     - 설치본 사전 전체는 다음 업데이트에 교체된다.
+   - 원하는 파일만 바로 검사하려면 프로젝트 루트에서 아래 명령을 실행한다.
+     - `-f`는 지정한 파일을, `-r`은 `.gitignore`에 걸리지 않는 파일을 모두 검사한다.
 
      ```bash
      python3 .agents/skills/anti-claudeism/anti_claudeism.py -f README.md

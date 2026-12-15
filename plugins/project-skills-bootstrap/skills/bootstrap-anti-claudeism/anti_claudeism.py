@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import heapq
 import json
 import os
 import re
@@ -189,9 +190,11 @@ def load_dictionary(paths: Iterable[Path]) -> Dictionary:
             if raw_quote:
                 quote_pattern = _compile_quote(raw_quote)
                 if quote_pattern is not None:
-                    normalized_key = " ".join(raw_quote.split())
+                    normalized_quote = " ".join(raw_quote.split())
                     reason = unicodedata.normalize("NFC", _string(fields.get("reason")))
-                    merged_quotes[normalized_key] = QuoteException(raw_quote, reason, quote_pattern, resolved_path)
+                    merged_quotes[normalized_quote] = QuoteException(
+                        normalized_quote, reason, quote_pattern, resolved_path
+                    )
 
     entries: list[Entry] = []
     ok: list[re.Pattern[str]] = []
@@ -256,7 +259,7 @@ def edited_files(transcript: Path) -> list[Path]:
 
 
 def mask_quotes(text: str) -> str:
-    """마크다운 인용 줄의 `>`부터 줄 끝까지를 공백으로 바꾼다. 오프셋과 줄 번호는 그대로다.
+    """마크다운 인용 줄의 `>`부터 줄 끝까지를 NUL로 바꾼다. 오프셋과 줄 번호는 그대로이며 공백 매칭을 잇지 않는다.
 
     `> [!NOTE]`로 시작하는 알림 블록은 인용 문법을 빌린 본문이므로 바꾸지 않는다.
     """
@@ -273,12 +276,23 @@ def mask_quotes(text: str) -> str:
         if alert:
             continue
         start = quote.end() - 1
-        lines[index] = line[:start] + " " * (len(line) - start)
+        lines[index] = line[:start] + "\x00" * (len(line) - start)
     return "\n".join(lines)
 
 
 def _blank(match: re.Match[str]) -> str:
-    return " " * len(match.group(0))
+    return "\x00" * len(match.group(0))
+
+
+def _find_quote_spans(text: str, quotes: list[QuoteException]) -> list[tuple[int, int, QuoteException]]:
+    spans: list[tuple[int, int, QuoteException]] = []
+    for quote in quotes:
+        pos = 0
+        while (qmatch := quote.pattern.search(text, pos)) is not None:
+            spans.append((qmatch.start(), qmatch.end(), quote))
+            pos = qmatch.start() + 1
+    spans.sort(key=lambda item: (item[0], item[1]))
+    return spans
 
 
 def scan(
@@ -304,24 +318,29 @@ def scan(
     if not candidates:
         return []
 
+    candidates.sort(key=lambda item: (item[0], item[1]))
     quote_list = list(quotes)
-    quote_spans: list[tuple[int, int, QuoteException]] = []
-    if quote_list:
-        for quote in quote_list:
-            for qmatch in quote.pattern.finditer(text):
-                quote_spans.append((qmatch.start(), qmatch.end(), quote))
+    quote_spans = _find_quote_spans(text, quote_list) if quote_list else []
 
-    located: list[tuple[int, Finding]] = []
+    active: list[tuple[int, int, QuoteException]] = []
+    span_idx = 0
+    findings: list[Finding] = []
     for start, end, matched, entry in candidates:
-        covering = [quote for qstart, qend, quote in quote_spans if qstart <= start and end <= qend]
+        while span_idx < len(quote_spans) and quote_spans[span_idx][0] <= start:
+            _, qend, quote = quote_spans[span_idx]
+            heapq.heappush(active, (qend, span_idx, quote))
+            span_idx += 1
+        while active and active[0][0] < start:
+            heapq.heappop(active)
+
+        covering = [quote for qend, _, quote in active if qend >= end]
         if covering:
             if used_quotes is not None:
                 used_quotes.update(covering)
             continue
         line = text.count("\n", 0, start) + 1
-        located.append((start, Finding(path, line, matched, entry)))
-    located.sort(key=lambda item: item[0])
-    return [finding for _, finding in located]
+        findings.append(Finding(path, line, matched, entry))
+    return findings
 
 
 def _jongseong(word: str) -> int | None:
@@ -478,6 +497,8 @@ def _parse_cli(argv: list[str]) -> CliOptions:
     check_unused_quotes = bool(args.check_unused_quotes)
     if not files and not directories:
         parser.error("-f나 -r로 검사할 대상을 지정해야 한다")
+    if check_unused_quotes and not directories:
+        parser.error("--check-unused-quotes는 -r과 함께 사용해야 한다")
     for path in files:
         if not path.is_file():
             parser.error(f"파일이 아니다: {path}")
@@ -509,12 +530,30 @@ def _skip_reason(path: Path) -> str:
     return "텍스트로 읽지 못해"
 
 
+def _validate_project_dict(path: Path) -> bool:
+    text = read_text(path)
+    if text is None:
+        _warn(f"{path}를 {_skip_reason(path)} 읽지 못했다")
+        return False
+    try:
+        data = json.loads(text)
+    except ValueError as error:
+        _warn(f"{path}가 JSON으로 읽히지 않는다: {error}")
+        return False
+    if not isinstance(data, list):
+        _warn(f"{path}의 최상위가 배열이 아니다. 항목 배열이어야 한다")
+        return False
+    return True
+
+
 def cli_main(argv: list[str]) -> int:
     # stderr가 파이프로 연결되면 Python은 로케일 코드페이지로 인코딩한다. 그러면 Git Bash와 Claude Code에서 한글 오류 메시지가 깨진다.
     reconfigure = getattr(sys.stderr, "reconfigure", None)
     if callable(reconfigure):
         reconfigure(encoding="utf-8")
     options = _parse_cli(argv)
+    if options.project_dict is not None and not _validate_project_dict(options.project_dict):
+        return EXIT_ERROR
     root = project_root() or _resolved(Path.cwd())
     project_dict_path = options.project_dict or (root / ".claude" / DICTIONARY_NAME)
     dictionary = load_dictionary(dictionary_paths(root, options.project_dict))

@@ -136,7 +136,7 @@ docs/queue.md:31  "재수출"이 re-export의 직역으로 쓰였다면 수정�
 
 - 2번이나 3번 파일이 없으면 오류 없이 건너뛴다.
 - 명령줄에서 `--project-dict <경로>`를 지정하면 3번 파일 대신 지정한 파일을 프로젝트별 사전으로 읽는다.
-  - 지정한 파일이 없으면 종료 코드 2로 끝낸다.
+  - 지정한 파일이 없거나 사전 배열로 읽히지 않으면 종료 코드 2로 끝낸다.
   - 지정한 파일은 `-r` 검사 대상에서 제외한다.
 - 프로젝트 루트는 `CLAUDE_PROJECT_DIR`이 가리키는 경로다.
   - 명령줄에서 실행할 때 `CLAUDE_PROJECT_DIR`이 없으면 현재 작업 디렉터리를 프로젝트 루트로 삼는다.
@@ -166,7 +166,8 @@ python3 anti_claudeism.py -r . --project-dict docs/claudeism-dictionary.json --c
     - 이때 `.gitignore`를 적용하지 않았다는 경고와 실패 이유를 stderr에 남긴다.
 - `-r`은 이름이 `claudeism-dictionary.json`이나 `test_anti_claudeism.py`인 파일과 `--project-dict`로 지정한 파일을 건너뛴다.
   - 이 파일들도 `-f`로 직접 지정하면 검사한다.
-- `--check-unused-quotes`는 프로젝트별 사전의 `quote` 항목만 검사한다.
+- `--check-unused-quotes`는 `-r`과 함께 사용할 때 프로젝트별 사전의 `quote` 항목만 검사한다.
+  - `-f`만 지정하고 `-r`을 지정하지 않으면 인자 오류(종료 코드 2)로 끝낸다.
   - 설치본 공용 사전과 사용자 전역 사전의 `quote`는 검사하지 않는다.
   - 대상 파일에서 나타나지 않았거나, 나타나더라도 어떤 탐지 결과도 제외하지 못한 `quote`를 미사용으로 보고한다.
 - 인용 줄과 `⁌⁍` 구간을 제외하는 규칙, 1MB 상한, 인코딩 규칙은 Hook과 같다.
@@ -204,8 +205,8 @@ python3 anti_claudeism.py -r . --project-dict docs/claudeism-dictionary.json --c
   - **에이전트 지침 방식**: 명령줄 실행을 `Makefile`이나 에이전트 지침 파일에 등록한다.
     - `Makefile`에 `format` 타깃이 있으면 `anti_claudeism.py -r . --check-unused-quotes`를 추가한다.
       - `AGENTS.md`나 `CLAUDE.md`에는 `make format` 실행을 명시한다.
-    - `Makefile`이 없으면 `AGENTS.md`나 `CLAUDE.md`에 명령줄 실행을 직접 적는다.
-      - 명령: `python3 .agents/skills/anti-claudeism/anti_claudeism.py -r . --check-unused-quotes`
+    - `Makefile`이 없거나 `format` 타깃이 없으면 `AGENTS.md`나 `CLAUDE.md`에 명령줄 실행을 직접 적는다.
+      - 명령: `python3 .agents/skills/anti-claudeism/anti_claudeism.py -r .`
     - 프로젝트별 사전을 둘 경로를 사용자에게 묻는다.
       - 기본 경로(`.claude/claudeism-dictionary.json`)가 아니면 명령에 `--project-dict <경로>`를 붙인다.
     - 에이전트 지침 파일에는 오탐을 `quote`로 등록하기 전에 사용자 확인을 받는 규칙을 함께 적는다.

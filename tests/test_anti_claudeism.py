@@ -1038,3 +1038,101 @@ def test_cli_project_dict_exits_with_two_when_missing(cli_env: Path) -> None:
         anti_claudeism.main(["-r", "docs", "--project-dict", "docs/missing.json"])
 
     assert raised.value.code == anti_claudeism.EXIT_ERROR
+
+
+@pytest.mark.parametrize(
+    ("content", "expected_err"),
+    [
+        pytest.param(b"[{ not json", "JSON으로 읽히지 않는다", id="invalid-json"),
+        pytest.param(b'{"quote": "x"}', "배열이 아니다", id="not-array"),
+        pytest.param(b"\xff\xfe\x00\x80", "읽지 못했다", id="not-text"),
+    ],
+)
+def test_cli_project_dict_exits_with_two_when_unreadable_or_invalid(
+    cli_env: Path, capsys: pytest.CaptureFixture[str], content: bytes, expected_err: str
+) -> None:
+    bad_dict = cli_env / "docs" / "bad.json"
+    bad_dict.write_bytes(content)
+    (cli_env / "docs" / "doc.md").write_text("컨슈머\n", encoding="utf-8")
+
+    code = anti_claudeism.main(["-r", "docs", "--project-dict", str(bad_dict)])
+
+    captured = capsys.readouterr()
+    assert code == anti_claudeism.EXIT_ERROR
+    assert captured.out == ""
+    assert expected_err in captured.err
+
+
+def test_quote_exception_does_not_bridge_across_masked_markdown(tmp_path: Path) -> None:
+    target = tmp_path / "doc.md"
+    target.write_text(
+        "표준 ⁌다른 문구⁍ 입력 소비자\n표준\n> 인용 줄\n입력 소비자\n",
+        encoding="utf-8",
+    )
+    dictionary_path = write_dictionary(
+        tmp_path / "d.json",
+        [CONSUMER, {"quote": "표준 입력 소비자", "reason": "예외"}],
+    )
+    entries, ok, quotes = anti_claudeism.load_dictionary([dictionary_path])
+    used: set[anti_claudeism.QuoteException] = set()
+
+    findings = anti_claudeism.scan(target, entries, ok, quotes, used)
+
+    assert [(finding.line, finding.matched) for finding in findings] == [(1, "소비자"), (4, "소비자")]
+    assert used == set()
+
+
+def test_quote_exception_covers_overlapping_occurrences(tmp_path: Path) -> None:
+    overlap_target = tmp_path / "overlap.md"
+    overlap_target.write_text("a b a b a!\n", encoding="utf-8")
+    overlap_dict = write_dictionary(
+        tmp_path / "overlap.json",
+        [
+            {"term": "a(?=!)", "as": "끝 a", "use": ""},
+            {"quote": "a b a", "reason": "겹치는 예외"},
+        ],
+    )
+    entries, ok, quotes = anti_claudeism.load_dictionary([overlap_dict])
+    used: set[anti_claudeism.QuoteException] = set()
+
+    assert anti_claudeism.scan(overlap_target, entries, ok, quotes, used) == []
+    assert len(used) == 1
+
+
+def test_quote_exception_handles_many_repeated_matches_linearly(tmp_path: Path) -> None:
+    target = tmp_path / "many.md"
+    target.write_text("소비자 예외 줄\n" * 5000 + "소비자\n", encoding="utf-8")
+    dictionary_path = write_dictionary(
+        tmp_path / "d.json",
+        [CONSUMER, {"quote": "소비자 예외 줄", "reason": "반복 예외"}],
+    )
+    entries, ok, quotes = anti_claudeism.load_dictionary([dictionary_path])
+
+    findings = anti_claudeism.scan(target, entries, ok, quotes)
+
+    assert [(finding.line, finding.matched) for finding in findings] == [(5001, "소비자")]
+
+
+def test_cli_check_unused_quotes_prints_multiline_quote_on_one_line(
+    cli_env: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_dictionary(
+        cli_env / ".claude" / anti_claudeism.DICTIONARY_NAME,
+        [{"quote": "첫 줄\n  둘째 줄", "reason": "줄바꿈 포함"}],
+    )
+    (cli_env / "docs" / "doc.md").write_text("컨슈머\n", encoding="utf-8")
+
+    code, out = run_cli(["-r", "docs", "--check-unused-quotes"], capsys)
+
+    assert code == anti_claudeism.EXIT_FOUND
+    assert out == '.claude/claudeism-dictionary.json  미사용 quote: "첫 줄 둘째 줄"\n'
+
+
+def test_cli_check_unused_quotes_rejects_file_only_target(cli_env: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (cli_env / "docs" / "doc.md").write_text("컨슈머\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as raised:
+        anti_claudeism.main(["-f", "docs/doc.md", "--check-unused-quotes"])
+
+    assert raised.value.code == anti_claudeism.EXIT_ERROR
+    assert "-r" in capsys.readouterr().err

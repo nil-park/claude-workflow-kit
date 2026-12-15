@@ -17,7 +17,8 @@
   - Claude Code 전용인 `multi-session` 계열 스킬과 `duo-session`은 심볼릭 링크 없이 `.claude/skills/`에 쓴다.
 - 부트스트랩 스킬은 플러그인 이름을 네임스페이스로 붙여 부른다.
 - GitHub용과 GitLab용 템플릿이 모두 들어 있으므로, 플랫폼마다 다른 플러그인을 고를 필요가 없다.
-- `bootstrap-anti-claudeism`은 스킬과 검사 스크립트를 설치하고, 사용자 선택에 따라 `.claude/settings.json`의 Stop 훅 또는 `Makefile`·에이전트 지침의 명령줄 실행을 등록한다.
+- `bootstrap-anti-claudeism`은 스킬과 검사 스크립트를 설치한다.
+  - 사용자 선택에 따라 Stop 훅이나 `Makefile`·에이전트 지침에 실행을 등록한다.
 
 | 명령                                                   | 설명                                                                                                               |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
@@ -151,10 +152,6 @@ python3 .agents/skills/anti-claudeism/anti_claudeism.py -f README.md docs/guide.
 python3 .agents/skills/anti-claudeism/anti_claudeism.py -r . --check-unused-quotes
 ```
 
-- `-f`는 지정한 파일을 검사한다.
-- `-r`은 디렉터리 아래에서 `.gitignore`에 걸리지 않는 파일을 모두 검사한다.
-- `--check-unused-quotes`는 프로젝트별 사전의 미사용 `quote` 예외를 함께 보고한다.
-- `--project-dict`로 기본 경로(`.claude/claudeism-dictionary.json`) 대신 프로젝트별 사전 경로를 지정할 수 있다.
 - 옵션과 종료 코드: [docs/architecture/anti-claudeism.md](docs/architecture/anti-claudeism.md#명령줄-실행)
 
 ## Codex 설정
