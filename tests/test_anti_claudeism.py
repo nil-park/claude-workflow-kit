@@ -876,7 +876,7 @@ def test_cli_exits_with_two_when_it_breaks(
 ) -> None:
     (cli_env / "docs" / "queue.md").write_text("소비자\n", encoding="utf-8")
 
-    def explode(_: object) -> None:
+    def explode(*_: object, **__: object) -> None:
         raise RuntimeError("boom")
 
     monkeypatch.setattr(anti_claudeism, "load_dictionary", explode)
@@ -1136,3 +1136,37 @@ def test_cli_check_unused_quotes_rejects_file_only_target(cli_env: Path, capsys:
 
     assert raised.value.code == anti_claudeism.EXIT_ERROR
     assert "-r" in capsys.readouterr().err
+
+
+def test_shipped_dictionary_keeps_whitespace_boundary_adjacent_to_mentions(tmp_path: Path) -> None:
+    assert scan_text(tmp_path, "문서 축⁌예시⁍ 설명\n⁌예시⁍측 ⁌예시⁍\n") == ["축", "측"]
+
+
+def test_cli_check_unused_quotes_exits_with_two_when_default_project_dict_is_invalid(
+    cli_env: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    default_dict = cli_env / ".claude" / anti_claudeism.DICTIONARY_NAME
+    default_dict.parent.mkdir(parents=True, exist_ok=True)
+    default_dict.write_text("{}", encoding="utf-8")
+    (cli_env / "docs" / "doc.md").write_text("컨슈머\n", encoding="utf-8")
+
+    code = anti_claudeism.main(["-r", "docs", "--check-unused-quotes"])
+
+    captured = capsys.readouterr()
+    assert code == anti_claudeism.EXIT_ERROR
+    assert captured.out == ""
+    assert "배열이 아니다" in captured.err
+
+
+def test_quote_exception_handles_heavily_overlapping_spans(tmp_path: Path) -> None:
+    target = tmp_path / "overlap_heavy.md"
+    target.write_text("소비자 " * 4000 + "\n", encoding="utf-8")
+    dictionary_path = write_dictionary(
+        tmp_path / "d.json",
+        [CONSUMER, {"quote": " ".join(["소비자"] * 40), "reason": "겹치는 긴 예외"}],
+    )
+    entries, ok, quotes = anti_claudeism.load_dictionary([dictionary_path])
+    used: set[anti_claudeism.QuoteException] = set()
+
+    assert anti_claudeism.scan(target, entries, ok, quotes, used) == []
+    assert len(used) == 1
