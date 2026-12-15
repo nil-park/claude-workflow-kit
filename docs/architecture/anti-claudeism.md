@@ -196,21 +196,20 @@ python3 anti_claudeism.py -r . --project-dict docs/claudeism-dictionary.json --c
 
 ## 설치
 
-- 설치는 `project-skills-bootstrap` 플러그인의 `bootstrap-anti-claudeism` Skill이 맡는다.
-  - Skill 본문, 스크립트, 사전을 `.agents/skills/anti-claudeism/`에 함께 설치한다.
+- 설치는 [`bootstrap-anti-claudeism` Skill](../../plugins/project-skills-bootstrap/skills/bootstrap-anti-claudeism/SKILL.md)이 맡는다.
+  - Skill 본문은 `.agents/skills/anti-claudeism/`에 설치한다.
   - `.claude/skills/anti-claudeism`에 `.agents/skills/anti-claudeism/`을 가리키는 심볼릭 링크를 만든다.
 - 설치할 때 아래 두 실행 방식 가운데 하나를 사용자와 정한다.
   - **Stop Hook 방식**: 프로젝트의 `.claude/settings.json`에서 `hooks.Stop`에 Hook을 등록한다.
     - 명령: `python3 "${CLAUDE_PROJECT_DIR}/.agents/skills/anti-claudeism/anti_claudeism.py"`
     - 타임아웃: 10초
   - **에이전트 지침 방식**: 명령줄 실행을 `Makefile`이나 에이전트 지침 파일에 등록한다.
-    - `Makefile`에 `format` 타깃이 있으면 `anti_claudeism.py -r . --check-unused-quotes`를 추가한다.
+    - 기본 설치 위치는 `scripts/anti-claudeism/`이다. 검사 스크립트, 공용 사전, 프로젝트 예외 파일 `project-dictionary.json`을 여기에 함께 설치한다.
+    - `Makefile`에 `format` 타깃이 있으면 저장소 전체 검사와 미사용 예외 검사를 추가한다.
       - `AGENTS.md`나 `CLAUDE.md`에는 `make format` 실행을 명시한다.
     - `Makefile`이 없거나 `format` 타깃이 없으면 `AGENTS.md`나 `CLAUDE.md`에 명령줄 실행을 직접 적는다.
-      - 명령: `python3 .agents/skills/anti-claudeism/anti_claudeism.py -r .`
-    - 프로젝트별 사전을 둘 경로를 사용자에게 묻는다.
-      - 기본 경로(`.claude/claudeism-dictionary.json`)가 아니면 명령에 `--project-dict <경로>`를 붙인다.
-    - 에이전트 지침 파일에는 오탐을 `quote`로 등록하기 전에 사용자 확인을 받는 규칙을 함께 적는다.
+    - 설치 안내와 등록하는 명령에는 실제 스크립트 경로와 `--project-dict <프로젝트 예외 파일 경로>`를 쓴다.
+    - 에이전트 지침 파일에는 `quote` 예외의 사용자 검토 상태를 `confirmed`로 기록하는 규칙을 적는다.
 - 업데이트할 때는 현재 프로젝트의 실행 방식을 감지해 유지하거나, 사용자 요청에 따라 전환한다.
 - 스크립트는 `anti_claudeism.py` 한 파일이다.
   - `coding-standards`의 200줄 규칙은 스크립트에 적용하지 않는다.
