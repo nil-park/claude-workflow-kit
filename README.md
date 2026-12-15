@@ -145,11 +145,12 @@ claude plugin update user-tools-bootstrap@claude-workflow-kit
 
 ### anti-claudeism 명령줄 검사
 
-훅을 기다리지 않고 원하는 파일을 검사하려면, 설치된 프로젝트의 루트에서 훅 스크립트를 인자와 함께 실행한다.
+원하는 파일을 바로 검사하려면 설치한 프로젝트의 루트에서 스크립트를 실행한다.
+에이전트 지침 방식으로 기본 위치에 설치했다면 아래 명령을 쓴다.
 
 ```bash
-python3 .agents/skills/anti-claudeism/anti_claudeism.py -f README.md docs/guide.md
-python3 .agents/skills/anti-claudeism/anti_claudeism.py -r . --check-unused-quotes
+python3 scripts/anti-claudeism/anti_claudeism.py -f README.md docs/guide.md --project-dict scripts/anti-claudeism/project-dictionary.json
+python3 scripts/anti-claudeism/anti_claudeism.py -r . --project-dict scripts/anti-claudeism/project-dictionary.json --check-unused-quotes
 ```
 
 - 옵션과 종료 코드: [docs/architecture/anti-claudeism.md](docs/architecture/anti-claudeism.md#명령줄-실행)
