@@ -1045,6 +1045,7 @@ def test_cli_project_dict_exits_with_two_when_missing(cli_env: Path) -> None:
     [
         pytest.param(b"[{ not json", "JSON으로 읽히지 않는다", id="invalid-json"),
         pytest.param(b'{"quote": "x"}', "배열이 아니다", id="not-array"),
+        pytest.param(b"null", "배열이 아니다", id="json-null"),
         pytest.param(b"\xff\xfe\x00\x80", "읽지 못했다", id="not-text"),
     ],
 )
@@ -1142,12 +1143,13 @@ def test_shipped_dictionary_keeps_whitespace_boundary_adjacent_to_mentions(tmp_p
     assert scan_text(tmp_path, "문서 축⁌예시⁍ 설명\n⁌예시⁍측 ⁌예시⁍\n") == ["축", "측"]
 
 
+@pytest.mark.parametrize("content", [pytest.param("{}", id="json-object"), pytest.param("null", id="json-null")])
 def test_cli_check_unused_quotes_exits_with_two_when_default_project_dict_is_invalid(
-    cli_env: Path, capsys: pytest.CaptureFixture[str]
+    cli_env: Path, capsys: pytest.CaptureFixture[str], content: str
 ) -> None:
     default_dict = cli_env / ".claude" / anti_claudeism.DICTIONARY_NAME
     default_dict.parent.mkdir(parents=True, exist_ok=True)
-    default_dict.write_text("{}", encoding="utf-8")
+    default_dict.write_text(content, encoding="utf-8")
     (cli_env / "docs" / "doc.md").write_text("컨슈머\n", encoding="utf-8")
 
     code = anti_claudeism.main(["-r", "docs", "--check-unused-quotes"])

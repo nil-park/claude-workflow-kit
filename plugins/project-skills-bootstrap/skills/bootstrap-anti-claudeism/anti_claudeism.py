@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import heapq
 import json
 import os
 import re
@@ -41,6 +42,7 @@ JONGSEONG_RIEUL = 8
 EXIT_FOUND = 1
 EXIT_ERROR = 2
 GIT_TIMEOUT_SECONDS = 60
+_MISSING = object()
 
 
 class Entry(NamedTuple):
@@ -152,14 +154,14 @@ def _read_json(path: Path, *, strict: bool = False) -> object:
         if strict:
             _warn(f"{path}를 {_skip_reason(path)} 읽지 못했다")
             raise DictionaryError(str(path))
-        return None
+        return _MISSING
     try:
         return json.loads(text)
     except ValueError as error:
         _warn(f"{path}가 JSON으로 읽히지 않는다: {error}")
         if strict:
             raise DictionaryError(str(path)) from error
-        return None
+        return _MISSING
 
 
 def _compile(term: str) -> re.Pattern[str] | None:
@@ -186,7 +188,7 @@ def load_dictionary(paths: Iterable[Path], *, strict_paths: Iterable[Path] = ())
         resolved_path = _resolved(path)
         strict = resolved_path in strict_set
         data = _read_json(path, strict=strict)
-        if data is None:
+        if data is _MISSING:
             continue
         items = _sequence(data)
         if not items and data != []:
@@ -341,8 +343,9 @@ def scan(
     else:
         quote_spans = []
 
-    # 시작 오프셋이 start 이하인 구간 중 quote별 최대 끝 오프셋만 유지하면 O(len(quotes))로 포함 여부를 판정할 수 있다.
+    # quote별 최대 끝 오프셋만 유지하고, 최소 힙으로 만료된 quote를 제거해 활성 quote만 비교한다.
     active_max_end: dict[QuoteException, int] = {}
+    active_heap: list[tuple[int, int, QuoteException]] = []
     span_idx = 0
     findings: list[Finding] = []
     for start, end, matched, entry in candidates:
@@ -350,7 +353,12 @@ def scan(
             _, qend, quote = quote_spans[span_idx]
             if qend > active_max_end.get(quote, -1):
                 active_max_end[quote] = qend
+                heapq.heappush(active_heap, (qend, span_idx, quote))
             span_idx += 1
+        while active_heap and active_heap[0][0] < start:
+            qend, _, quote = heapq.heappop(active_heap)
+            if active_max_end.get(quote) == qend:
+                del active_max_end[quote]
 
         covering = [quote for quote, max_end in active_max_end.items() if max_end >= end]
         if covering:
