@@ -25,6 +25,10 @@ PREAMBLE = (
     "지적된 이유를 확인한 뒤, 해당 낱말을 다른 낱말로 단순 치환하지 말고 문장을 완전히 새로 쓴다. "
     "지적이 유효했다면 `anti-claudeism` 스킬 본문을 다시 읽고, 이번 턴에 고친 파일을 모두 퇴고한다."
 )
+CLI_PREAMBLE = (
+    "지적된 이유를 확인한 뒤, 해당 낱말을 다른 낱말로 단순 치환하지 말고 문장을 완전히 새로 쓴다. "
+    "지적이 유효했다면 `anti-claudeism` 스킬 본문을 다시 읽고, 대상 파일을 모두 퇴고한다."
+)
 MARKDOWN_SUFFIXES = frozenset({".md", ".mdx", ".markdown"})
 # 중첩 목록 안의 인용은 네 칸 넘게 들여쓰일 수 있으므로 들여쓰기 폭을 제한하지 않는다.
 QUOTE_LINE = re.compile(r"[ \t]*(?P<marker>(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)>")
@@ -48,6 +52,23 @@ class Entry(NamedTuple):
     pattern: re.Pattern[str]
 
 
+class QuoteException(NamedTuple):
+    """문장·절 예외 한 항목."""
+
+    quote: str
+    reason: str
+    pattern: re.Pattern[str]
+    source: Path
+
+
+class Dictionary(NamedTuple):
+    """사전 파일들을 합친 결과."""
+
+    entries: list[Entry]
+    ok: list[re.Pattern[str]]
+    quotes: list[QuoteException]
+
+
 class Finding(NamedTuple):
     """탐지 한 건."""
 
@@ -55,6 +76,14 @@ class Finding(NamedTuple):
     line: int
     matched: str
     entry: Entry
+
+
+class CliOptions(NamedTuple):
+    """명령줄 인자를 해석한 결과."""
+
+    targets: dict[Path, bool]
+    project_dict: Path | None
+    check_unused_quotes: bool
 
 
 def _mapping(value: object) -> dict[str, object]:
@@ -102,11 +131,13 @@ def project_root() -> Path | None:
     return _resolved(Path(root)) if root else None
 
 
-def dictionary_paths(root: Path | None) -> list[Path]:
+def dictionary_paths(root: Path | None, project_dict: Path | None = None) -> list[Path]:
     """읽는 순서대로 돌려준다. 뒤에 읽은 것이 같은 `term`을 이긴다."""
     installed = Path(__file__).parent / DICTIONARY_NAME
     paths = [installed, Path.home() / ".claude" / DICTIONARY_NAME]
-    if root is not None:
+    if project_dict is not None:
+        paths.append(_resolved(project_dict))
+    elif root is not None:
         paths.append(root / ".claude" / DICTIONARY_NAME)
     return paths
 
@@ -130,10 +161,19 @@ def _compile(term: str) -> re.Pattern[str] | None:
         return None
 
 
-def load_dictionary(paths: Iterable[Path]) -> tuple[list[Entry], list[re.Pattern[str]]]:
-    """사전 파일들을 합쳐 탐지 항목과 `ok` 필터로 나눈다."""
+def _compile_quote(quote: str) -> re.Pattern[str] | None:
+    tokens = quote.split()
+    if not tokens:
+        return None
+    return re.compile(r"\s+".join(re.escape(token) for token in tokens))
+
+
+def load_dictionary(paths: Iterable[Path]) -> Dictionary:
+    """사전 파일들을 합쳐 탐지 항목, `ok` 필터, `quote` 예외로 나눈다."""
     merged: dict[str, tuple[str, str]] = {}
+    merged_quotes: dict[str, QuoteException] = {}
     for path in paths:
+        resolved_path = _resolved(path)
         data = _read_json(path)
         if data is None:
             continue
@@ -145,6 +185,13 @@ def load_dictionary(paths: Iterable[Path]) -> tuple[list[Entry], list[re.Pattern
             term = unicodedata.normalize("NFC", _string(fields.get("term")))
             if term:
                 merged[term] = (_string(fields.get("as")), _string(fields.get("use")))
+            raw_quote = unicodedata.normalize("NFC", _string(fields.get("quote"))).strip()
+            if raw_quote:
+                quote_pattern = _compile_quote(raw_quote)
+                if quote_pattern is not None:
+                    normalized_key = " ".join(raw_quote.split())
+                    reason = unicodedata.normalize("NFC", _string(fields.get("reason")))
+                    merged_quotes[normalized_key] = QuoteException(raw_quote, reason, quote_pattern, resolved_path)
 
     entries: list[Entry] = []
     ok: list[re.Pattern[str]] = []
@@ -156,7 +203,7 @@ def load_dictionary(paths: Iterable[Path]) -> tuple[list[Entry], list[re.Pattern
             ok.append(pattern)
         else:
             entries.append(Entry(term, judged_as, use, pattern))
-    return entries, ok
+    return Dictionary(entries, ok, list(merged_quotes.values()))
 
 
 def _is_user_input(record: dict[str, object]) -> bool:
@@ -234,21 +281,45 @@ def _blank(match: re.Match[str]) -> str:
     return " " * len(match.group(0))
 
 
-def scan(path: Path, entries: Iterable[Entry], ok: Iterable[re.Pattern[str]]) -> list[Finding]:
+def scan(
+    path: Path,
+    entries: Iterable[Entry],
+    ok: Iterable[re.Pattern[str]],
+    quotes: Iterable[QuoteException] = (),
+    used_quotes: set[QuoteException] | None = None,
+) -> list[Finding]:
     """파일 하나를 검사하고, 탐지 결과를 파일 안에서 나타난 순서대로 돌려준다."""
     text = read_text(path)
     if text is None:
         return []
     if path.suffix.lower() in MARKDOWN_SUFFIXES:
         text = MENTION.sub(_blank, mask_quotes(text))
-    located: list[tuple[int, Finding]] = []
+    candidates: list[tuple[int, int, str, Entry]] = []
     for entry in entries:
         for match in entry.pattern.finditer(text):
             matched = match.group(0)
             if not matched or any(pattern.search(matched) for pattern in ok):
                 continue
-            line = text.count("\n", 0, match.start()) + 1
-            located.append((match.start(), Finding(path, line, matched, entry)))
+            candidates.append((match.start(), match.end(), matched, entry))
+    if not candidates:
+        return []
+
+    quote_list = list(quotes)
+    quote_spans: list[tuple[int, int, QuoteException]] = []
+    if quote_list:
+        for quote in quote_list:
+            for qmatch in quote.pattern.finditer(text):
+                quote_spans.append((qmatch.start(), qmatch.end(), quote))
+
+    located: list[tuple[int, Finding]] = []
+    for start, end, matched, entry in candidates:
+        covering = [quote for qstart, qend, quote in quote_spans if qstart <= start and end <= qend]
+        if covering:
+            if used_quotes is not None:
+                used_quotes.update(covering)
+            continue
+        line = text.count("\n", 0, start) + 1
+        located.append((start, Finding(path, line, matched, entry)))
     located.sort(key=lambda item: item[0])
     return [finding for _, finding in located]
 
@@ -292,6 +363,10 @@ def describe(finding: Finding, root: Path | None) -> str:
     )
 
 
+def describe_unused_quote(quote: QuoteException, root: Path | None) -> str:
+    return f'{_display(quote.source, root)}  미사용 quote: "{quote.quote}"'
+
+
 def _write_stdout(text: str) -> None:
     """stdout은 UTF-8로 직접 쓴다. Windows의 기본 stdout 인코딩은 cp949라 그대로 두면 깨진다."""
     sys.stdout.flush()
@@ -299,8 +374,8 @@ def _write_stdout(text: str) -> None:
     sys.stdout.buffer.flush()
 
 
-def _with_preamble(lines: list[str]) -> str:
-    return "\n".join([PREAMBLE, "", *lines])
+def _with_preamble(lines: list[str], preamble: str = PREAMBLE) -> str:
+    return "\n".join([preamble, "", *lines])
 
 
 def report(lines: list[str]) -> None:
@@ -322,11 +397,15 @@ def hook_main() -> None:
         return
 
     root = project_root()
-    entries, ok = load_dictionary(dictionary_paths(root))
-    if not entries:
+    dictionary = load_dictionary(dictionary_paths(root))
+    if not dictionary.entries:
         return
 
-    lines = [describe(finding, root) for path in targets for finding in scan(path, entries, ok)]
+    lines = [
+        describe(finding, root)
+        for path in targets
+        for finding in scan(path, dictionary.entries, dictionary.ok, dictionary.quotes)
+    ]
     if lines:
         report(lines)
 
@@ -366,12 +445,12 @@ def files_under(directory: Path) -> list[Path]:
     return [path for path in paths if path.name not in EXEMPT_NAMES and path.is_file()]
 
 
-def _parse_targets(argv: list[str]) -> dict[Path, bool]:
-    """검사할 경로를 중복 없이 모은다. 값은 `-f`로 직접 지정했는지 여부다."""
+def _parse_cli(argv: list[str]) -> CliOptions:
+    """검사할 경로와 옵션을 해석한다. targets의 값은 `-f`로 직접 지정했는지 여부다."""
     parser = argparse.ArgumentParser(
         prog="anti_claudeism.py",
         description="사전에 등록된 표현을 지정한 파일에서 찾는다. 인자 없이 실행하면 Stop 훅으로 동작한다.",
-        epilog="종료 코드: 0 탐지 결과 없음, 1 탐지 결과 있음, 2 인자 오류나 실행 오류",
+        epilog="종료 코드: 0 탐지 결과와 미사용 quote 없음, 1 탐지 결과 또는 미사용 quote 있음, 2 인자 오류나 실행 오류",
     )
     parser.add_argument(
         "-f", "--file", dest="files", type=Path, nargs="+", action="extend", default=[], metavar="PATH"
@@ -379,9 +458,24 @@ def _parse_targets(argv: list[str]) -> dict[Path, bool]:
     parser.add_argument(
         "-r", "--recursive", dest="directories", type=Path, nargs="+", action="extend", default=[], metavar="DIR"
     )
+    parser.add_argument(
+        "--project-dict",
+        dest="project_dict",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="기본 프로젝트 사전 대신 읽을 사전 파일 경로",
+    )
+    parser.add_argument(
+        "--check-unused-quotes",
+        action="store_true",
+        help="프로젝트별 사전의 quote 가운데 이번 검사에서 어떤 탐지 결과도 제외하지 못한 항목을 보고한다",
+    )
     args = parser.parse_args(argv)
     files = cast("list[Path]", args.files)
     directories = cast("list[Path]", args.directories)
+    project_dict = cast("Path | None", args.project_dict)
+    check_unused_quotes = bool(args.check_unused_quotes)
     if not files and not directories:
         parser.error("-f나 -r로 검사할 대상을 지정해야 한다")
     for path in files:
@@ -390,11 +484,20 @@ def _parse_targets(argv: list[str]) -> dict[Path, bool]:
     for directory in directories:
         if not directory.is_dir():
             parser.error(f"디렉터리가 아니다: {directory}")
+    resolved_project_dict: Path | None = None
+    if project_dict is not None:
+        if not project_dict.is_file():
+            parser.error(f"파일이 아니다: {project_dict}")
+        resolved_project_dict = _resolved(project_dict)
+
     targets = dict.fromkeys((_resolved(path) for path in files), True)
     for directory in directories:
         for path in files_under(directory):
-            targets.setdefault(_resolved(path), False)
-    return targets
+            resolved = _resolved(path)
+            if resolved_project_dict is not None and resolved == resolved_project_dict:
+                continue
+            targets.setdefault(resolved, False)
+    return CliOptions(targets, resolved_project_dict, check_unused_quotes)
 
 
 def _skip_reason(path: Path) -> str:
@@ -411,23 +514,41 @@ def cli_main(argv: list[str]) -> int:
     reconfigure = getattr(sys.stderr, "reconfigure", None)
     if callable(reconfigure):
         reconfigure(encoding="utf-8")
-    targets = _parse_targets(argv)
+    options = _parse_cli(argv)
     root = project_root() or _resolved(Path.cwd())
-    entries, ok = load_dictionary(dictionary_paths(root))
-    if not entries:
+    project_dict_path = options.project_dict or (root / ".claude" / DICTIONARY_NAME)
+    dictionary = load_dictionary(dictionary_paths(root, options.project_dict))
+    if not dictionary.entries:
         _warn("탐지 항목이 있는 사전이 없다")
         return EXIT_ERROR
 
-    lines: list[str] = []
-    for path, named in targets.items():
+    used_quotes: set[QuoteException] = set()
+    finding_lines: list[str] = []
+    for path, named in options.targets.items():
         # `-r`로 모은 이미지 같은 파일마다 경고하면 경고가 지나치게 많아지므로, 직접 지정한 파일만 경고한다.
         if named and read_text(path) is None:
             _warn(f"{_skip_reason(path)} 건너뛴다: {path}")
             continue
-        lines.extend(describe(finding, root) for finding in scan(path, entries, ok))
-    if not lines:
+        findings = scan(path, dictionary.entries, dictionary.ok, dictionary.quotes, used_quotes)
+        finding_lines.extend(describe(finding, root) for finding in findings)
+
+    unused_lines: list[str] = []
+    if options.check_unused_quotes:
+        resolved_project_dict = _resolved(project_dict_path)
+        unused_lines = [
+            describe_unused_quote(quote, root)
+            for quote in dictionary.quotes
+            if quote.source == resolved_project_dict and quote not in used_quotes
+        ]
+
+    if not finding_lines and not unused_lines:
         return 0
-    _write_stdout(_with_preamble(lines))
+    sections: list[str] = []
+    if finding_lines:
+        sections.append(_with_preamble(finding_lines, CLI_PREAMBLE))
+    if unused_lines:
+        sections.append("\n".join(unused_lines))
+    _write_stdout("\n\n".join(sections))
     return EXIT_FOUND
 
 

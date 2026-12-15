@@ -99,20 +99,20 @@ def test_edited_files_returns_empty_when_transcript_is_gone(tmp_path: Path) -> N
 def test_later_dictionary_wins_the_same_term(tmp_path: Path) -> None:
     first = write_dictionary(tmp_path / "first.json", [CONSUMER])
     second = write_dictionary(tmp_path / "second.json", [{"term": "소비자", "as": "다시 정한 것", "use": ""}])
-    entries, _ = anti_claudeism.load_dictionary([first, second])
+    entries, _, _ = anti_claudeism.load_dictionary([first, second])
     assert [(entry.term, entry.judged_as, entry.use) for entry in entries] == [("소비자", "다시 정한 것", "")]
 
 
 def test_missing_dictionary_is_skipped(tmp_path: Path) -> None:
     first = write_dictionary(tmp_path / "first.json", [CONSUMER])
-    entries, _ = anti_claudeism.load_dictionary([first, tmp_path / "nowhere.json"])
+    entries, _, _ = anti_claudeism.load_dictionary([first, tmp_path / "nowhere.json"])
     assert [entry.term for entry in entries] == ["소비자"]
 
 
 def test_dictionary_saved_as_cp949_is_read(tmp_path: Path) -> None:
     path = tmp_path / "cp949.json"
     path.write_bytes(json.dumps([CONSUMER], ensure_ascii=False).encode("cp949"))
-    entries, _ = anti_claudeism.load_dictionary([path])
+    entries, _, _ = anti_claudeism.load_dictionary([path])
     assert [entry.judged_as for entry in entries] == ["컴퓨터 용어에서 consumer의 직역"]
 
 
@@ -120,7 +120,7 @@ def test_broken_dictionary_is_skipped(tmp_path: Path) -> None:
     broken = tmp_path / "broken.json"
     broken.write_text("[{ not json", encoding="utf-8")
     good = write_dictionary(tmp_path / "d.json", [CONSUMER])
-    entries, _ = anti_claudeism.load_dictionary([broken, good])
+    entries, _, _ = anti_claudeism.load_dictionary([broken, good])
     assert [entry.term for entry in entries] == ["소비자"]
 
 
@@ -129,20 +129,20 @@ def test_dictionary_that_is_not_an_array_is_skipped_with_a_warning(
 ) -> None:
     wrong = tmp_path / "wrong.json"
     wrong.write_text(json.dumps({"entries": [CONSUMER]}, ensure_ascii=False), encoding="utf-8")
-    entries, _ = anti_claudeism.load_dictionary([wrong])
+    entries, _, _ = anti_claudeism.load_dictionary([wrong])
     assert entries == []
     assert "배열이 아니다" in capsys.readouterr().err
 
 
 def test_uncompilable_term_is_skipped(tmp_path: Path) -> None:
     path = write_dictionary(tmp_path / "d.json", [{"term": "(", "as": "깨진 정규식", "use": ""}, CONSUMER])
-    entries, _ = anti_claudeism.load_dictionary([path])
+    entries, _, _ = anti_claudeism.load_dictionary([path])
     assert [entry.term for entry in entries] == ["소비자"]
 
 
 def test_ok_entry_is_kept_out_of_detection(tmp_path: Path) -> None:
     path = write_dictionary(tmp_path / "d.json", [CONSUMER, {"term": "소비", "as": "ok", "use": ""}])
-    entries, ok = anti_claudeism.load_dictionary([path])
+    entries, ok, _ = anti_claudeism.load_dictionary([path])
     assert [entry.term for entry in entries] == ["소비자"]
     assert [pattern.pattern for pattern in ok] == ["소비"]
 
@@ -154,7 +154,7 @@ def test_ok_entry_filters_a_match_by_the_detected_string(tmp_path: Path) -> None
         tmp_path / "d.json",
         [{"term": "(?<![가-힣])축이", "as": "axis의 직역", "use": ""}, {"term": "축", "as": "ok", "use": ""}],
     )
-    entries, ok = anti_claudeism.load_dictionary([path])
+    entries, ok, _ = anti_claudeism.load_dictionary([path])
     assert anti_claudeism.scan(target, entries, ok) == []
     assert [finding.line for finding in anti_claudeism.scan(target, entries, [])] == [1]
 
@@ -162,7 +162,7 @@ def test_ok_entry_filters_a_match_by_the_detected_string(tmp_path: Path) -> None
 def test_scan_reports_every_position_in_order(tmp_path: Path) -> None:
     target = tmp_path / "doc.md"
     target.write_text("첫 줄\n소비자가 온다\n\n소비자 큐\n", encoding="utf-8")
-    entries, ok = anti_claudeism.load_dictionary([write_dictionary(tmp_path / "d.json", [CONSUMER])])
+    entries, ok, _ = anti_claudeism.load_dictionary([write_dictionary(tmp_path / "d.json", [CONSUMER])])
     assert [(finding.line, finding.matched) for finding in anti_claudeism.scan(target, entries, ok)] == [
         (2, "소비자"),
         (4, "소비자"),
@@ -172,33 +172,33 @@ def test_scan_reports_every_position_in_order(tmp_path: Path) -> None:
 def test_scan_reads_cp949(tmp_path: Path) -> None:
     target = tmp_path / "doc.md"
     target.write_bytes("소비자 큐\n".encode("cp949"))
-    entries, ok = anti_claudeism.load_dictionary([write_dictionary(tmp_path / "d.json", [CONSUMER])])
+    entries, ok, _ = anti_claudeism.load_dictionary([write_dictionary(tmp_path / "d.json", [CONSUMER])])
     assert [finding.matched for finding in anti_claudeism.scan(target, entries, ok)] == ["소비자"]
 
 
 def test_scan_skips_a_file_that_is_not_text(tmp_path: Path) -> None:
     target = tmp_path / "blob.bin"
     target.write_bytes(b"\xff\xfe\x00\x80\x81\x82")
-    entries, ok = anti_claudeism.load_dictionary([write_dictionary(tmp_path / "d.json", [CONSUMER])])
+    entries, ok, _ = anti_claudeism.load_dictionary([write_dictionary(tmp_path / "d.json", [CONSUMER])])
     assert anti_claudeism.scan(target, entries, ok) == []
 
 
 def test_scan_skips_a_file_over_the_size_cap(tmp_path: Path) -> None:
     target = tmp_path / "big.md"
     target.write_text("소비자\n" + "가" * anti_claudeism.MAX_FILE_BYTES, encoding="utf-8")
-    entries, ok = anti_claudeism.load_dictionary([write_dictionary(tmp_path / "d.json", [CONSUMER])])
+    entries, ok, _ = anti_claudeism.load_dictionary([write_dictionary(tmp_path / "d.json", [CONSUMER])])
     assert anti_claudeism.scan(target, entries, ok) == []
 
 
 def test_scan_skips_a_file_that_is_gone(tmp_path: Path) -> None:
-    entries, ok = anti_claudeism.load_dictionary([write_dictionary(tmp_path / "d.json", [CONSUMER])])
+    entries, ok, _ = anti_claudeism.load_dictionary([write_dictionary(tmp_path / "d.json", [CONSUMER])])
     assert anti_claudeism.scan(tmp_path / "nowhere.md", entries, ok) == []
 
 
 def scan_lines(tmp_path: Path, name: str, text: str) -> list[int]:
     target = tmp_path / name
     target.write_bytes(text.encode("utf-8"))
-    entries, ok = anti_claudeism.load_dictionary([write_dictionary(tmp_path / "d.json", [CONSUMER])])
+    entries, ok, _ = anti_claudeism.load_dictionary([write_dictionary(tmp_path / "d.json", [CONSUMER])])
     return [finding.line for finding in anti_claudeism.scan(target, entries, ok)]
 
 
@@ -284,7 +284,7 @@ SHIPPED = Path(anti_claudeism.__file__).with_name(anti_claudeism.DICTIONARY_NAME
 def scan_text(tmp_path: Path, text: str) -> list[str]:
     target = tmp_path / "doc.md"
     target.write_text(text, encoding="utf-8")
-    entries, ok = anti_claudeism.load_dictionary([SHIPPED])
+    entries, ok, _ = anti_claudeism.load_dictionary([SHIPPED])
     return [finding.matched for finding in anti_claudeism.scan(target, entries, ok)]
 
 
@@ -668,7 +668,7 @@ def run_cli(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, s
 def finding_lines(out: str) -> list[str]:
     """출력이 머리말과 빈 줄로 시작하는지 확인하고, 그 뒤의 탐지 결과를 돌려준다."""
     preamble, blank, *lines = out.splitlines()
-    assert (preamble, blank) == (anti_claudeism.PREAMBLE, "")
+    assert (preamble, blank) == (anti_claudeism.CLI_PREAMBLE, "")
     return lines
 
 
@@ -680,7 +680,7 @@ def test_cli_prints_the_preamble_and_the_findings_and_exits_with_one(
     code, out = run_cli(["-f", "docs/queue.md"], capsys)
 
     assert code == anti_claudeism.EXIT_FOUND
-    assert out == f"{anti_claudeism.PREAMBLE}\n\ndocs/queue.md:2  {QUEUE_FINDING}\n"
+    assert out == f"{anti_claudeism.CLI_PREAMBLE}\n\ndocs/queue.md:2  {QUEUE_FINDING}\n"
 
 
 def test_cli_exits_with_zero_and_prints_nothing_when_clean(cli_env: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -882,3 +882,159 @@ def test_cli_exits_with_two_when_it_breaks(
     monkeypatch.setattr(anti_claudeism, "load_dictionary", explode)
 
     assert run_cli(["-f", "docs/queue.md"], capsys) == (anti_claudeism.EXIT_ERROR, "")
+
+
+def test_quote_exception_excludes_only_matches_inside_the_quoted_span(tmp_path: Path) -> None:
+    target = tmp_path / "doc.md"
+    target.write_text("미국 경제의 소비자 물가를 본다.\n소비자 큐를 만든다.\n", encoding="utf-8")
+    dictionary_path = write_dictionary(
+        tmp_path / "d.json",
+        [
+            CONSUMER,
+            {"quote": "미국 경제의 소비자 물가를 본다.", "reason": "경제 용어로서의 소비자"},
+        ],
+    )
+    entries, ok, quotes = anti_claudeism.load_dictionary([dictionary_path])
+
+    findings = anti_claudeism.scan(target, entries, ok, quotes)
+
+    assert [(finding.line, finding.matched) for finding in findings] == [(2, "소비자")]
+
+
+def test_quote_exception_matches_across_wrapped_lines_and_indentation(tmp_path: Path) -> None:
+    target = tmp_path / "doc.md"
+    target.write_text(
+        "- 호출 명령 끝에는 반드시 `< /dev/null`을 붙여\n  표준 입력을 닫는다.\n",
+        encoding="utf-8",
+    )
+    dictionary_path = write_dictionary(
+        tmp_path / "d.json",
+        [
+            {"term": "(?<![가-힣])닫는", "as": "close의 직역", "use": ""},
+            {
+                "quote": "호출 명령 끝에는 반드시 `< /dev/null`을 붙여 표준 입력을 닫는다.",
+                "reason": "표준 입력을 실제로 닫는 동작",
+            },
+        ],
+    )
+    entries, ok, quotes = anti_claudeism.load_dictionary([dictionary_path])
+
+    assert anti_claudeism.scan(target, entries, ok, quotes) == []
+
+
+def test_quote_exception_coexists_with_ok_and_skips_invalid_items(tmp_path: Path) -> None:
+    path = tmp_path / "d.json"
+    path.write_text(
+        json.dumps(
+            [
+                CONSUMER,
+                {"term": "소비", "as": "ok", "use": ""},
+                {"quote": "   ", "reason": "빈 quote"},
+                {"quote": 123, "reason": "문자열이 아닌 quote"},
+                {"quote": "표준 입력을 닫는다."},
+                {"quote": "표준  입력을\n닫는다.", "reason": "공백만 다른 중복"},
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    entries, ok, quotes = anti_claudeism.load_dictionary([path])
+
+    assert [entry.term for entry in entries] == ["소비자"]
+    assert [pattern.pattern for pattern in ok] == ["소비"]
+    assert len(quotes) == 1
+    assert quotes[0].reason == "공백만 다른 중복"
+
+
+def test_hook_applies_project_quote_exceptions(
+    hook_env: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_dictionary(
+        hook_env / ".claude" / anti_claudeism.DICTIONARY_NAME,
+        [{"quote": "미국 경제의 소비자 물가", "reason": "경제 용어"}],
+    )
+    target = hook_env / "docs" / "economy.md"
+    target.write_text("미국 경제의 소비자 물가\n", encoding="utf-8")
+    transcript = write_transcript(tmp_path, [user_input(), edit(str(target))])
+
+    assert run_hook({"transcript_path": str(transcript)}, monkeypatch, capsys) == ""
+
+
+def test_cli_check_unused_quotes_reports_missing_and_non_suppressing_project_quotes(
+    cli_env: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_dictionary(
+        tmp_path / "home" / ".claude" / anti_claudeism.DICTIONARY_NAME,
+        [{"quote": "전역 사전에만 있는 문장", "reason": "전역 예외"}],
+    )
+    write_dictionary(
+        cli_env / ".claude" / anti_claudeism.DICTIONARY_NAME,
+        [
+            {"quote": "미국 경제의 소비자 물가", "reason": "실제로 억제하는 예외"},
+            {"quote": "문서에서 사라진 문장", "reason": "죽은 예외"},
+            {"quote": "탐지가 없는 평범한 문장", "reason": "억제하지 못하는 예외"},
+        ],
+    )
+    (cli_env / "docs" / "doc.md").write_text("미국 경제의 소비자 물가\n탐지가 없는 평범한 문장\n", encoding="utf-8")
+
+    # 옵션 없이 실행하면 미사용 quote를 보고하지 않는다.
+    assert run_cli(["-r", "docs"], capsys) == (0, "")
+
+    code, out = run_cli(["-r", "docs", "--check-unused-quotes"], capsys)
+
+    assert code == anti_claudeism.EXIT_FOUND
+    assert out == (
+        '.claude/claudeism-dictionary.json  미사용 quote: "문서에서 사라진 문장"\n'
+        '.claude/claudeism-dictionary.json  미사용 quote: "탐지가 없는 평범한 문장"\n'
+    )
+
+
+def test_cli_check_unused_quotes_separates_findings_and_unused_quotes(
+    cli_env: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_dictionary(
+        cli_env / ".claude" / anti_claudeism.DICTIONARY_NAME,
+        [{"quote": "사라진 예외", "reason": "미사용"}],
+    )
+    (cli_env / "docs" / "queue.md").write_text("소비자 큐\n", encoding="utf-8")
+
+    code, out = run_cli(["-r", "docs", "--check-unused-quotes"], capsys)
+
+    assert code == anti_claudeism.EXIT_FOUND
+    assert out == (
+        f"{anti_claudeism.CLI_PREAMBLE}\n\n"
+        f"docs/queue.md:1  {QUEUE_FINDING}\n\n"
+        '.claude/claudeism-dictionary.json  미사용 quote: "사라진 예외"\n'
+    )
+
+
+def test_cli_project_dict_replaces_default_and_skips_itself_in_recursive_scan(
+    cli_env: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 기본 프로젝트 사전에는 없는 quote를 custom 경로에 둔다.
+    write_dictionary(
+        cli_env / ".claude" / anti_claudeism.DICTIONARY_NAME,
+        [{"quote": "기본 사전의 미사용 예외", "reason": "무시되어야 함"}],
+    )
+    custom_dict = write_dictionary(
+        cli_env / "docs" / "exceptions.json",
+        [{"quote": "미국 경제의 소비자 물가", "reason": "소비자 직역이 아닌 경제 용어"}],
+    )
+    (cli_env / "docs" / "economy.md").write_text("미국 경제의 소비자 물가\n", encoding="utf-8")
+
+    code, out = run_cli(["-r", "docs", "--project-dict", str(custom_dict), "--check-unused-quotes"], capsys)
+
+    assert (code, out) == (0, "")
+
+    # -f로 직접 지정하면 --project-dict 파일도 검사한다(reason의 "소비자"가 탐지된다).
+    code, out = run_cli(["-f", str(custom_dict), "--project-dict", str(custom_dict)], capsys)
+    assert code == anti_claudeism.EXIT_FOUND
+    assert finding_lines(out) == [f"docs/exceptions.json:1  {QUEUE_FINDING}"]
+
+
+def test_cli_project_dict_exits_with_two_when_missing(cli_env: Path) -> None:
+    with pytest.raises(SystemExit) as raised:
+        anti_claudeism.main(["-r", "docs", "--project-dict", "docs/missing.json"])
+
+    assert raised.value.code == anti_claudeism.EXIT_ERROR
