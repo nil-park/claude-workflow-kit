@@ -10,6 +10,7 @@ import (
 )
 
 func TestSendHandshake(t *testing.T) {
+	t.Setenv("CODEX_THREAD_ID", "")
 	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "AbC-123")
 	t.Setenv("ANTIGRAVITY_LS_ADDRESS", "127.0.0.1:42100")
 	t.Setenv("ANTIGRAVITY_CSRF_TOKEN", "ToKeN-9")
@@ -91,5 +92,31 @@ func TestSendHandshake(t *testing.T) {
 		if code := run([]string{"send", "--to", "8", "--handshake"}, io.Discard, &stderr); code != exitError || !strings.Contains(stderr.String(), missing) {
 			t.Errorf("missing %s: code=%d stderr=%q, want exitError naming %s", missing, code, stderr.String(), missing)
 		}
+	}
+}
+
+func TestSendCodexHandshake(t *testing.T) {
+	clearAgyEnv(t)
+	t.Setenv("CODEX_THREAD_ID", "019B0000-0000-7000-8000-000000000001")
+	const id = "019b0000-0000-7000-8000-000000000001"
+	dir := t.TempDir()
+	socket := filepath.Join(dir, "8.sock")
+	writeJSON(t, filepath.Join(dir, "8.json"), registration(8, "worker", "/w", socket))
+	stubSessions(t, dir, 8)
+	received := listenInbox(t, socket)
+
+	args := []string{"send", "--to", "worker", "--handshake", "--message", "hello"}
+	var stderr bytes.Buffer
+	if code := run(args, io.Discard, &stderr); code != exitOK {
+		t.Fatalf("run(%q) = %d: %s", args, code, &stderr)
+	}
+	lines := decodeLines(t, waitReceived(t, received))
+	if len(lines) != 1 || lines[0]["from"] != "codex-"+id {
+		t.Fatalf("delivered %v, want from codex-%s", lines, id)
+	}
+	content := lines[0]["message"].(map[string]any)["content"].(string)
+	if !strings.Contains(content, `codex queue --thread `+id+` --message "[Claude Code] <reply>"`) ||
+		!strings.HasSuffix(content, "\n\nhello\n</cross-session-message>") {
+		t.Errorf("handshake delivered the wrong reply command or body: %q", content)
 	}
 }

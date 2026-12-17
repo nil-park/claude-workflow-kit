@@ -76,6 +76,7 @@ func clearAgyEnv(t *testing.T) {
 
 func TestSendWithoutKeyFileOmitsAuthLine(t *testing.T) {
 	clearAgyEnv(t)
+	t.Setenv("CODEX_THREAD_ID", "")
 	dir := t.TempDir()
 	socket := filepath.Join(dir, "8.sock")
 	writeJSON(t, filepath.Join(dir, "8.json"), registration(8, "worker", "/w", socket))
@@ -99,6 +100,7 @@ func TestSendFromAgyEnv(t *testing.T) {
 	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "AbC-123")
 	t.Setenv("ANTIGRAVITY_LS_ADDRESS", "")
 	t.Setenv("ANTIGRAVITY_CSRF_TOKEN", "")
+	t.Setenv("CODEX_THREAD_ID", "019b0000-0000-7000-8000-000000000001")
 
 	for _, tc := range []struct {
 		name string
