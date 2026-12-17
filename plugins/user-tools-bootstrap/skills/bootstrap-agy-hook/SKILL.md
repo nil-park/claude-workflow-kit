@@ -72,8 +72,8 @@ GOBIN=<bin-dir의 절대 경로> go install github.com/nil-park/claude-workflow-
 
 `hooks.json`에 다음 항목을 추가하고, `--config`에는 개인 규칙 파일의 절대 경로를 넘긴다. 기존 `tracked.settings.json`에 훅에서 처리할 규칙이 있으면 개인 규칙 파일로 옮긴다.
 
-- `Bash(...)`는 명령 줄과 따옴표 밖 구분자로 나눈 각 명령을 검사한다. 중첩된 셸 구문과 `!` 경로 예외는 지원 범위에서 제외한다.
-- 사용자 설정의 `Read(/path)` 규칙을 옮기면 기준이 `~/.claude`에서 개인 규칙 파일 디렉터리로 바뀐다. 기준 위치를 고정하려면 `~/`나 `//`를 쓴다.
+- `Bash(...)`는 명령 줄과 따옴표 밖 구분자로 나눈 각 명령을 검사한다. 명령 앞의 환경 변수 할당과 명령 내부의 연속 공백은 입력에 있는 그대로 비교한다. 중첩된 셸 구문과 `!` 경로 예외는 지원 범위에서 제외한다.
+- [Claude Code의 경로 규칙](https://code.claude.com/docs/en/permissions#where-a-pattern-anchors)에 따르면 사용자 설정의 `Read(/path)`는 `~/.claude/path`를 가리킨다. agy-hook은 `/path`를 개인 규칙 파일이 있는 디렉터리 기준으로 해석한다. 규칙을 옮겨도 같은 위치를 가리키려면 `~/`나 `//`를 쓴다.
 
 ```json
 {
