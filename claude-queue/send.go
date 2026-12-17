@@ -21,10 +21,10 @@ const (
 func runSend(args []string, stdout, stderr io.Writer) error {
 	flags := newFlagSet("send", stderr)
 	to := flags.String("to", "", "session name or pid")
-	from := flags.String("from", defaultFrom, "sender name shown to the session (agy-<id> inside agy)")
+	from := flags.String("from", defaultFrom, "sender name shown to the session (agy-<id> or codex-<id> inside those CLIs)")
 	message := flags.String("message", "", "message body")
 	file := flags.String("file", "", "path of a file holding the message body")
-	handshake := flags.Bool("handshake", false, "send an agy reply handshake message")
+	handshake := flags.Bool("handshake", false, "send an agy or Codex reply handshake message")
 	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
@@ -32,12 +32,12 @@ func runSend(args []string, stdout, stderr io.Writer) error {
 		return errors.New("--to is required")
 	}
 	given := givenFlags(flags)
-	body, err := readBody(given, *message, *file, *handshake)
-	if err != nil {
-		return err
-	}
 	sender := resolveFrom(given, *from)
 	if err := checkFromName(sender); err != nil {
+		return err
+	}
+	body, err := readBody(given, *message, *file, *handshake, sender)
+	if err != nil {
 		return err
 	}
 	sessions, err := liveSessions()
@@ -83,11 +83,13 @@ func resolveFrom(given map[string]bool, from string) string {
 	if given["from"] {
 		return from
 	}
-	id := os.Getenv("ANTIGRAVITY_CONVERSATION_ID")
-	if id == "" {
-		return defaultFrom
+	if id := os.Getenv("ANTIGRAVITY_CONVERSATION_ID"); id != "" {
+		return agyFrom(id)
 	}
-	return agyFrom(id)
+	if id := os.Getenv("CODEX_THREAD_ID"); id != "" {
+		return "codex-" + strings.ToLower(id)
+	}
+	return defaultFrom
 }
 
 func checkFromName(name string) error {
@@ -103,7 +105,7 @@ func checkFromName(name string) error {
 	return nil
 }
 
-func readBody(given map[string]bool, message, file string, handshake bool) (string, error) {
+func readBody(given map[string]bool, message, file string, handshake bool, sender string) (string, error) {
 	if given["message"] && given["file"] {
 		return "", errors.New("pass at most one of --message and --file")
 	}
@@ -116,7 +118,7 @@ func readBody(given map[string]bool, message, file string, handshake bool) (stri
 		if given["from"] {
 			return "", errors.New("--handshake cannot be combined with --from")
 		}
-		hs, err := handshakeBody()
+		hs, err := handshakeBody(sender)
 		if err != nil {
 			return "", err
 		}
