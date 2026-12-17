@@ -1,6 +1,3 @@
-// Command agy-compaction-hook detects context compaction in agy sessions
-// and injects a reload message prompting the model to re-read skills and
-// standards documents.
 package main
 
 import (
@@ -27,14 +24,10 @@ type injectOutput struct {
 	InjectSteps []systemMessageStep `json:"injectSteps"`
 }
 
-func main() {
-	run(os.Stdin, os.Stdout, os.Stderr)
-}
-
-func run(stdin io.Reader, stdout, stderr io.Writer) {
+func runCompaction(stdin io.Reader, stdout, stderr io.Writer) {
 	inject, err := shouldInject(stdin)
 	if err != nil {
-		fmt.Fprintln(stderr, "agy-compaction-hook:", err)
+		fmt.Fprintln(stderr, "agy-hook compaction:", err)
 		fmt.Fprintln(stdout, "{}")
 		return
 	}
@@ -49,12 +42,12 @@ func run(stdin io.Reader, stdout, stderr io.Writer) {
 	}
 	data, err := json.Marshal(out)
 	if err != nil {
-		fmt.Fprintln(stderr, "agy-compaction-hook:", err)
+		fmt.Fprintln(stderr, "agy-hook compaction:", err)
 		fmt.Fprintln(stdout, "{}")
 		return
 	}
 	if _, err := stdout.Write(append(data, '\n')); err != nil {
-		fmt.Fprintln(stderr, "agy-compaction-hook:", err)
+		fmt.Fprintln(stderr, "agy-hook compaction:", err)
 	}
 }
 

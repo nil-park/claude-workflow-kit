@@ -9,6 +9,7 @@ import (
 	"strings"
 )
 
+// Keep the marker stable so sessions started before the rename stay deduplicated.
 const hookMarker = "[agy-compaction-hook]"
 
 const reloadMessage = hookMarker + `

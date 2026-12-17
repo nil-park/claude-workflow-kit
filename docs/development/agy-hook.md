@@ -1,6 +1,6 @@
-# agy-compaction-hook 개발
+# agy-hook 개발
 
-이 문서는 agy-compaction-hook의 전제와 검증 방법을 정리한다. 아키텍처 구조는 [agy-compaction-hook 아키텍처 문서](../architecture/agy-compaction-hook.md)를 참고한다. 외부 규격 원본은 [agy 규격 문서](../setup/agy-docs.md)에서 확인한다.
+이 문서는 `agy-hook`의 전제와 검증 방법을 정리한다. 동작은 [agy-hook 아키텍처 문서](../architecture/agy-hook.md)를 참고한다. 외부 규격 원본은 [agy 규격 문서](../setup/agy-docs.md)에서 확인한다.
 
 ## 전제
 
@@ -27,9 +27,16 @@
 
 ## 검증 방법
 
-- 단위 테스트: `cd agy-compaction-hook && go test ./...` 실행 (`make test`에도 포함)
+- 단위 테스트는 `cd agy-hook && go test ./...`로 실행한다. `make test`에도 포함된다.
+- 도구 차단은 JSON 훅 입력을 `agy-hook pre-tool-use --config <path>`의 표준 입력으로 전달해 검증한다.
+  - `Read(//**/...)`에 해당하는 경로에서는 `deny`, 일반 경로에서는 `{}`가 나오는지 확인한다.
+  - `Bash(...)` 규칙을 검증할 때는 명령 문자열을 훅 입력에만 넣는다.
+- Windows에서는 임시 작업 공간의 `.agents/hooks.json`에 `PreToolUse`를 등록해 인용부호도 검증한다.
+  - 실행 파일과 규칙 파일의 경로에 모두 공백을 넣고, 차단 대상 파일과 허용 대상 파일을 각각 읽는다.
+- 설정 동기화는 `--local`과 `--tracked`에 임시 파일을 지정해 검증한다.
+  - `pull`과 `push`의 설정 우선순위 및 `trustedWorkspaces` 보존 여부를 확인한다.
 - 임시 작업 공간에서의 스모크 테스트 (전역 `hooks.json`은 수정하지 않는다)
-  1. 바이너리를 빌드하고 `<workspace>/.agents/hooks.json`의 `PreInvocation` 및 `PostInvocation`에 등록한다.
+  1. 바이너리를 빌드하고 `<workspace>/.agents/hooks.json`의 `PreInvocation` 및 `PostInvocation`에 `agy-hook compaction`을 등록한다.
   2. 작업 공간에서 `agy -p "<prompt>" --output-format json`을 실행하고 `conversation_id`를 확인한다.
   3. `agy --conversation <id> -p "/compact <prompt>"` 명령을 실행한다.
      - Git Bash에서는 `MSYS_NO_PATHCONV=1`을 설정하여 `/compact`가 파일 경로로 변환되지 않도록 한다.
