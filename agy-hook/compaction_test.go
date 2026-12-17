@@ -35,7 +35,7 @@ func TestRunErrorsPrintEmptyObjectAndStderr(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			run(strings.NewReader(tc.stdinJSON), &stdout, &stderr)
+			runCompaction(strings.NewReader(tc.stdinJSON), &stdout, &stderr)
 
 			if got := strings.TrimSpace(stdout.String()); got != "{}" {
 				t.Errorf("stdout = %q, want %q", got, "{}")
@@ -57,7 +57,7 @@ func TestRunInjectCase(t *testing.T) {
 
 	stdinJSON := `{"transcriptPath":` + quoteJSON(transcriptPath) + `}`
 	var stdout, stderr bytes.Buffer
-	run(strings.NewReader(stdinJSON), &stdout, &stderr)
+	runCompaction(strings.NewReader(stdinJSON), &stdout, &stderr)
 
 	if stderr.Len() != 0 {
 		t.Errorf("unexpected stderr: %s", stderr.String())
@@ -86,7 +86,7 @@ func TestRunNoInjectCase(t *testing.T) {
 
 	stdinJSON := `{"transcriptPath":` + quoteJSON(transcriptPath) + `}`
 	var stdout, stderr bytes.Buffer
-	run(strings.NewReader(stdinJSON), &stdout, &stderr)
+	runCompaction(strings.NewReader(stdinJSON), &stdout, &stderr)
 
 	if stderr.Len() != 0 {
 		t.Errorf("unexpected stderr: %s", stderr.String())
