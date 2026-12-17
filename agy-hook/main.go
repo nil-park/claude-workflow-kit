@@ -124,13 +124,17 @@ func decodeHookInput(stdin io.Reader, target any) error {
 }
 
 func (input hookInput) isCLI() (bool, error) {
-	// <app_data_dir>/brain/<conversation_id>/.system_generated/logs/transcript.jsonl
 	path := input.TranscriptPath
-	for _, want := range []string{"transcript.jsonl", "logs", ".system_generated", "", "brain"} {
+	name := filepath.Base(path)
+	// agy 1.5.32 sends transcript_full.jsonl in live PreToolUse events.
+	if name != "transcript.jsonl" && name != "transcript_full.jsonl" {
+		return false, errors.New("unrecognized transcriptPath for --cli-only")
+	}
+	for _, want := range []string{"logs", ".system_generated", "", "brain"} {
+		path = filepath.Dir(path)
 		if path == "." || path == "" || (want != "" && filepath.Base(path) != want) {
 			return false, errors.New("unrecognized transcriptPath for --cli-only")
 		}
-		path = filepath.Dir(path)
 	}
-	return filepath.Base(path) == "antigravity-cli", nil
+	return filepath.Base(filepath.Dir(path)) == "antigravity-cli", nil
 }

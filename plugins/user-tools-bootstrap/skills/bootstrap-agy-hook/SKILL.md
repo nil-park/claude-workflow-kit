@@ -35,7 +35,8 @@ GOBIN=<bin-dir의 절대 경로> go install github.com/nil-park/claude-workflow-
 `~/.gemini/config/hooks.json`이 있으면 `hooks.json.bak`으로 백업한 뒤 `agy-hook` 항목을 등록한다.
 
 - 다른 훅 설정은 그대로 보존한다.
-- 기존 `agy-compaction-hook`이 등록되어 있으면 설정을 새 `agy-hook` 항목으로 옮긴다. 설치한 바이너리를 가리키던 명령에 `compaction` 하위 명령을 추가하고, `enabled`와 `timeout` 설정을 보존한다. 이전 등록은 제거해 같은 이벤트에서 두 번 실행되지 않도록 한다.
+- 기존 `agy-compaction-hook` 설정은 새 `agy-hook` 항목으로 옮긴다. 실행 명령을 새 바이너리 경로로 바꾸고 `compaction`을 붙인다.
+  - 기존 `enabled`와 `timeout` 설정을 보존한 뒤 이전 항목을 제거한다.
 - 바이너리의 절대 경로 구분자는 슬래시(`/`)로 표기하고, 경로를 큰따옴표로 감싼다. Windows에서는 `.exe` 확장자를 포함한다.
 
 ```json
@@ -70,6 +71,9 @@ GOBIN=<bin-dir의 절대 경로> go install github.com/nil-park/claude-workflow-
 ```
 
 `hooks.json`에 다음 항목을 추가하고, `--config`에는 개인 규칙 파일의 절대 경로를 넘긴다. 기존 `tracked.settings.json`에 훅에서 처리할 규칙이 있으면 개인 규칙 파일로 옮긴다.
+
+- `Bash(...)`는 명령 줄과 따옴표 밖 구분자로 나눈 각 명령을 검사한다. 중첩된 셸 구문과 `!` 경로 예외는 지원 범위에서 제외한다.
+- 사용자 설정의 `Read(/path)` 규칙을 옮기면 기준이 `~/.claude`에서 개인 규칙 파일 디렉터리로 바뀐다. 기준 위치를 고정하려면 `~/`나 `//`를 쓴다.
 
 ```json
 {
@@ -112,7 +116,11 @@ GOBIN=<bin-dir의 절대 경로> go install github.com/nil-park/claude-workflow-
 }
 ```
 
-`--cli-only`는 CLI 세션의 `transcriptPath`를 확인한다. App과 IDE가 같은 전역 훅을 읽어도 그 세션에서는 차단 규칙과 동기화를 적용하지 않는다.
+`--cli-only`는 `transcriptPath`의 데이터 디렉터리로 agy CLI를 식별한다. Antigravity App과 독립 실행형 IDE는 건너뛴다.
+
+- ACP 통합은 CLI와 데이터 디렉터리를 공유하므로 훅이 적용될 수 있다.
+- `transcriptPath`가 없거나 형식이 다르면 차단 훅은 `deny`를 반환한다.
+- 동기화 대상 키를 삭제하려면 세션을 닫은 뒤 tracked와 로컬 양쪽에서 지운다.
 
 ## 8. 결과 보고
 

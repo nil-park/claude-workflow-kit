@@ -30,6 +30,9 @@ func TestClaudeSettingsSnippet(t *testing.T) {
 		{"edit deny allows reads", "read_file", "Path", filepath.Join(dir, "fixtures", "sample"), false},
 		{"shell slash wildcard", "run_command", "CommandLine", "rm -rf /example/work", true},
 		{"shell slash wildcard requires slash", "run_command", "CommandLine", "rm -rf example/work", false},
+		{"shell wildcard in second command", "run_command", "CommandLine", "cd C:/ && rm -rf /example/work", true},
+		{"shell wildcard after a quoted separator", "run_command", "CommandLine", `echo "a|b"; rm -rf /example/work`, true},
+		{"quoted shell command text", "run_command", "CommandLine", `echo "ignore; rm -rf /example/work"`, false},
 		{"shell trailing space wildcard", "run_command", "CommandLine", "tool", true},
 		{"shell trailing wildcard word boundary", "run_command", "CommandLine", "tooling --help", false},
 	} {

@@ -14,14 +14,49 @@ func matchesBashGlob(pattern, command string) (bool, error) {
 	if prefix, ok := strings.CutSuffix(pattern, ":*"); ok {
 		pattern = prefix + " *"
 	}
-	if prefix, ok := strings.CutSuffix(pattern, " *"); ok && !strings.Contains(prefix, "*") && command == prefix {
-		return true, nil
-	}
 	parts := strings.Split(pattern, "*")
 	for i, part := range parts {
 		parts[i] = regexp.QuoteMeta(part)
 	}
-	return regexp.MatchString("(?s)^"+strings.Join(parts, ".*")+"$", command)
+	expression := strings.Join(parts, ".*")
+	if prefix, ok := strings.CutSuffix(pattern, " *"); ok && !strings.Contains(prefix, "*") {
+		expression = regexp.QuoteMeta(prefix) + "(?: .*)?"
+	}
+	matcher, err := regexp.Compile("(?s)^" + expression + "$")
+	if err != nil {
+		return false, err
+	}
+	return matcher.MatchString(command) || matchesBashCommandParts(command, matcher), nil
+}
+
+func matchesBashCommandParts(command string, matcher *regexp.Regexp) bool {
+	start := 0
+	var quote byte
+	for i := 0; i < len(command); i++ {
+		char := command[i]
+		if char == '\\' && quote != '\'' && runtime.GOOS != "windows" && i+1 < len(command) {
+			i++
+			continue
+		}
+		if quote != 0 {
+			if char == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch char {
+		case '\'', '"':
+			quote = char
+		case '&', '|', ';', '\n':
+			part := strings.TrimSpace(command[start:i])
+			if part != "" && matcher.MatchString(part) {
+				return true
+			}
+			start = i + 1
+		}
+	}
+	part := strings.TrimSpace(command[start:])
+	return part != "" && matcher.MatchString(part)
 }
 
 func (input toolInput) matchesClaudePath(pattern, configPath string) (bool, error) {

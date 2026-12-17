@@ -71,7 +71,14 @@ func syncSettings(paths settingsPaths, pull bool) error {
 			}
 		}
 		maps.Copy(localPermissions, trackedPermissions)
-		setPermissions(result, localPermissions)
+		if len(localPermissions) > 0 {
+			result["permissions"], err = encodeSettings(localPermissions, "")
+			if err != nil {
+				return err
+			}
+		} else {
+			delete(result, "permissions")
+		}
 		return writeSettings(paths.local, local, result)
 	}
 	result := maps.Clone(local)
@@ -79,13 +86,13 @@ func syncSettings(paths settingsPaths, pull bool) error {
 	return writeSettings(paths.tracked, tracked, result)
 }
 
-func setPermissions(s, permissions settings) {
-	if len(permissions) == 0 {
-		delete(s, "permissions")
-		return
-	}
-	// Each value already came from a successfully decoded JSON object.
-	s["permissions"], _ = json.Marshal(permissions)
+func encodeSettings(s settings, indent string) ([]byte, error) {
+	var output bytes.Buffer
+	encoder := json.NewEncoder(&output)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", indent)
+	err := encoder.Encode(s)
+	return output.Bytes(), err
 }
 
 func checkDistinct(paths settingsPaths) error {
@@ -107,11 +114,11 @@ func checkDistinct(paths settingsPaths) error {
 }
 
 func writeSettings(path string, previous, next settings) error {
-	data, err := json.MarshalIndent(next, "", "  ")
+	data, err := encodeSettings(next, "  ")
 	if err != nil {
 		return err
 	}
-	old, err := json.MarshalIndent(previous, "", "  ")
+	old, err := encodeSettings(previous, "  ")
 	if err != nil || bytes.Equal(old, data) {
 		return err
 	}
@@ -137,7 +144,7 @@ func writeSettings(path string, previous, next settings) error {
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
-	if _, err := file.Write(append(data, '\n')); err != nil {
+	if _, err := file.Write(data); err != nil {
 		return err
 	}
 	if err := file.Chmod(mode); err != nil {

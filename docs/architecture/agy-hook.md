@@ -101,12 +101,17 @@ sequenceDiagram
 
 - 개인 차단 규칙 파일의 경로는 `--config`로 지정한다. 예시는 [부트스트랩 스킬](../../plugins/user-tools-bootstrap/skills/bootstrap-agy-hook/SKILL.md#6-도구-차단-등록)에 있다.
 - 설정 동기화의 기본 파일은 `~/.gemini/antigravity-cli/settings.json`과 같은 디렉터리의 `tracked.settings.json`이다. `--tracked`와 `--local`로 경로를 지정할 수 있다.
-- 전역 훅에 등록할 때 사용하는 `--cli-only`는 이벤트의 `transcriptPath`에서 CLI 세션을 식별한다. App과 IDE의 이벤트는 건너뛴다.
+- `--cli-only`는 이벤트의 `transcriptPath`에서 CLI 데이터 디렉터리를 식별한다. Antigravity App과 독립 실행형 IDE의 이벤트는 건너뛴다.
+  - ACP 기반 통합은 CLI 데이터 디렉터리를 공유할 수 있다.
+  - `transcriptPath`를 식별할 수 없으면 `pre-tool-use`가 `deny`를 반환한다.
 - `trustedWorkspaces`는 로컬에 보존하며 tracked에 기록하지 않는다. agy가 직접 처리하는 `permissions` 키는 pull 시 병합하고, push 시 로컬 값을 사용한다.
 - Claude Code의 `Read`, `Edit`, `Bash` 규칙을 agy의 파일 및 명령 도구에 적용할 수 있다.
   - `//`는 파일시스템 루트, `~/`는 사용자 홈, `/`는 규칙 파일 디렉터리를 가리킨다. 상대 패턴은 현재 디렉터리와 작업 공간에 적용한다.
   - 경로 구분자를 넘는 `**`를 지원한다. Windows에서는 `//c/**/.env`처럼 드라이브를 지정하거나 `//**/.env`로 모든 드라이브에 적용할 수 있다.
-  - `Bash(...)`의 `*`는 명령 줄의 일부를 대신한다. 훅은 agy에서 받은 `CommandLine` 전체를 비교한다. Claude Code의 셸 구문 분석 및 `!` 경로 예외는 지원 범위에 포함되지 않는다.
+  - `Read`는 `read_file`을 차단한다. `Read(pattern)`은 일치하는 경로에서 `edit_file`과 `write_file`도 차단한다.
+  - `Bash(...)`의 `*`는 명령 텍스트의 일부를 대신한다. 명령 줄과 따옴표 밖의 `&`, `|`, `;`, 줄바꿈으로 나눈 각 명령을 검사한다.
+  - 중첩된 셸 구문과 `!` 경로 예외는 지원 범위에서 제외한다.
 - `read_file($HOME/.ssh)`, `edit_file(@AGY_CWD@/**/.env)`, `command(regex:...)` 같은 agy 도구 규칙도 쓸 수 있다. `@AGY_REPO@`는 작업 공간과 현재 디렉터리에서 찾은 Git 루트에 적용한다.
 - 규칙에 일치하거나 규칙 평가 도중 오류가 발생하면 `pre-tool-use`가 `{"decision":"deny","reason":"..."}`를 출력하고 종료 코드 0을 반환한다. 바이너리를 실행할 수 없거나 훅 시간이 초과되면 Antigravity는 도구 호출을 통과시킨다.
 - 동기화한 설정은 대개 다음 세션부터 적용된다. 세션 도중 tracked 파일을 Git으로 갱신하면 다음 `Stop`이 로컬 값으로 덮어쓸 수 있다.
+- `pull`은 tracked에 없는 로컬 키를 보존한다. tracked에서만 키를 지우면 다음 `push`가 복원하므로 세션을 닫고 양쪽 파일에서 지운다.

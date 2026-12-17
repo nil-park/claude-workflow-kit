@@ -64,3 +64,15 @@ func TestPreToolUseRequiresHookConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestPreToolUseAcceptsFullTranscriptPath(t *testing.T) {
+	dir := t.TempDir()
+	config := writeFixture(t, dir, "rules.json", `{"permissions":{"deny":["Read(//**/.env)"]}}`)
+	transcript := filepath.Join(dir, "antigravity-cli", "brain", "session", ".system_generated", "logs", "transcript_full.jsonl")
+	input := `{"cwd":` + quoteJSON(dir) + `,"transcriptPath":` + quoteJSON(transcript) + `,"toolCall":{"name":"read_file","args":{"Path":".env"}}}`
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"pre-tool-use", "--cli-only", "--config", config}, strings.NewReader(input), &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "blocked by agy-hook") || stderr.Len() != 0 {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+	}
+}

@@ -11,7 +11,7 @@ import (
 func TestSyncSettingsRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	local := writeFixture(t, dir, "settings.json", `{"model":"local","agentMode":"agent","trustedWorkspaces":["local-only"],"permissions":{"deny":["local-old"],"allow":["read_file"]}}`)
-	tracked := writeFixture(t, dir, "tracked.settings.json", `{"model":"tracked","trustedWorkspaces":["other-machine"],"permissions":{"deny":["run_command"]}}`)
+	tracked := writeFixture(t, dir, "tracked.settings.json", `{"model":"tracked","trustedWorkspaces":["other-machine"],"permissions":{"deny":["run_command","command(echo <x> && echo y)"]}}`)
 	for _, direction := range []string{"pull", "push"} {
 		var stdout, stderr bytes.Buffer
 		args := []string{"settings-sync", direction, "--local", local, "--tracked", tracked}
@@ -28,7 +28,7 @@ func TestSyncSettingsRoundTrip(t *testing.T) {
 			writeFixture(t, dir, "settings.json", strings.Replace(updated, `"run_command"`, `"write_file"`, 1))
 		}
 	}
-	assertFileContains(t, tracked, []string{`"new-model"`, `"write_file"`, `"allow"`}, []string{`"trustedWorkspaces"`, `"local-only"`, `"run_command"`})
+	assertFileContains(t, tracked, []string{`"new-model"`, `"write_file"`, `"allow"`, `echo <x> && echo y`}, []string{`"trustedWorkspaces"`, `"local-only"`, `"run_command"`})
 }
 
 func TestGlobalSettingsHookSkipsApp(t *testing.T) {
