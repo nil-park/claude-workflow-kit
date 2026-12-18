@@ -7,9 +7,9 @@ BG_BLUE := \033[44m
 BG_PINK := \033[45m
 RESET := \033[0m
 
-.PHONY: format test statusline agy-hook claude-queue copilot-queue
+.PHONY: format test statusline agy-hook codex-hook claude-queue copilot-queue
 
-GO_MODULES := statusline agy-hook claude-queue copilot-queue
+GO_MODULES := statusline agy-hook codex-hook claude-queue copilot-queue
 
 # 고치면서 검사한다. 확장자별 파일이 없어도 오류 없이 넘어간다.
 format:
@@ -58,6 +58,10 @@ statusline:
 # agy-hook을 ~/.local/bin에 설치한다.
 agy-hook:
 	@cd agy-hook && go build -o "$(HOME)/.local/bin/agy-hook$$(go env GOEXE)" .
+
+# codex-hook을 ~/.local/bin에 설치한다.
+codex-hook:
+	@cd codex-hook && go build -o "$(HOME)/.local/bin/codex-hook$$(go env GOEXE)" .
 
 # claude-queue를 ~/.local/bin에 설치한다.
 claude-queue:

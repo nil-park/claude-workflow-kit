@@ -1,6 +1,6 @@
 {
   "name": "user-tools-bootstrap",
-  "description": "Installs personal tools that live outside any project and wires them into the user environment, including a Go status line binary, agy-hook for Antigravity, the mem4j shared memory CLI and hooks, the claude-message skill for Antigravity or Codex (with claude-queue), and the copilot-message Claude Code skill (with copilot-queue).",
+  "description": "Installs personal tools that live outside any project and wires them into the user environment, including a Go status line binary, agy-hook for Antigravity, codex-hook for Codex settings synchronization, the mem4j shared memory CLI and hooks, the claude-message skill for Antigravity or Codex (with claude-queue), and the copilot-message Claude Code skill (with copilot-queue).",
   "author": {
     "name": "nil-park"
   },
@@ -13,6 +13,7 @@
     "bootstrap",
     "user-settings",
     "agy",
+    "codex-hook",
     "hooks",
     "mem4j",
     "neo4j",
