@@ -95,7 +95,10 @@ func mergeTOML(src, dst *tomlDocument, pull bool) string {
 					owner = candidate
 				}
 			}
-			pos := owner.end
+			pos := owner.headerEnd
+			if len(owner.entries) > 0 {
+				pos = owner.entries[len(owner.entries)-1].end
+			}
 			line := src.text[entry.start:entry.end]
 			if !slices.Equal(owner.path, section.path) {
 				line = formatKey(entry.path[len(owner.path):]) + " = " + src.text[entry.value:entry.end]
@@ -104,6 +107,10 @@ func mergeTOML(src, dst *tomlDocument, pull bool) string {
 		}
 	}
 	for pos, text := range insertions {
+		root := dst.sections[0]
+		if pos == root.end && root.headerEnd == root.end && pos < len(dst.text) {
+			text += newline
+		}
 		if pos > dst.sections[0].start && dst.text[pos-1] != '\n' && !strings.HasPrefix(text, newline) {
 			text = newline + text
 		}

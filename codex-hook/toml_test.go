@@ -104,3 +104,50 @@ func TestStatementTrailingComments(t *testing.T) {
 		})
 	}
 }
+
+func TestPullPreservesSectionSeparators(t *testing.T) {
+	for _, tc := range []struct {
+		name, local, tracked, want string
+	}{
+		{
+			name:    "existing section",
+			local:   "[tui]\nrecap_2026_seen = true\n\n[tui.model_availability_nux]\nmodel = true\n",
+			tracked: "[tui]\nstatus_line = ['model']\nstatus_line_use_colors = true\n",
+			want:    "[tui]\nrecap_2026_seen = true\nstatus_line = ['model']\nstatus_line_use_colors = true\n\n[tui.model_availability_nux]\nmodel = true\n",
+		},
+		{
+			name:    "empty root",
+			local:   "[projects.'path']\ntrust_level = 'trusted'\n",
+			tracked: "model = 'gpt'\napproval_policy = 'on-request'\n",
+			want:    "model = 'gpt'\napproval_policy = 'on-request'\n\n[projects.'path']\ntrust_level = 'trusted'\n",
+		},
+		{
+			name:    "next section comment",
+			local:   "[tui]\nrecap_2026_seen = true\n\n# other settings\n[other]\nkey = true\n",
+			tracked: "[tui]\nstatus_line = ['model']\n",
+			want:    "[tui]\nrecap_2026_seen = true\nstatus_line = ['model']\n\n# other settings\n[other]\nkey = true\n",
+		},
+		{
+			name:    "empty root with existing separator and BOM",
+			local:   "\ufeff\n[projects.'path']\ntrust_level = 'trusted'\n",
+			tracked: "model = 'gpt'\n",
+			want:    "\ufeffmodel = 'gpt'\n\n[projects.'path']\ntrust_level = 'trusted'\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, newline := range []string{"\n", "\r\n"} {
+				src, err := parseTOML(strings.ReplaceAll(tc.tracked, "\n", newline))
+				if err != nil {
+					t.Fatal(err)
+				}
+				dst, err := parseTOML(strings.ReplaceAll(tc.local, "\n", newline))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, want := mergeTOML(src, dst, true), strings.ReplaceAll(tc.want, "\n", newline); got != want {
+					t.Fatalf("got %q, want %q", got, want)
+				}
+			}
+		})
+	}
+}
