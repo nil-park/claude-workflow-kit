@@ -29,33 +29,33 @@ func readFixture(t *testing.T, path string) string {
 
 func TestPullAndPush(t *testing.T) {
 	dir := t.TempDir()
-	local := writeFixture(t, dir, "config.toml", "\ufeff# local\nmodel = 'old' # preserve\nlocal_only = true\n\n[tui]\nstatus_line = ['model']\nscreen_reader_detection_done = true\nrecap_2026_seen = true\n\n[tui.model_availability_nux]\n'gpt' = true\n\n[projects.'C:/Git/foo']\ntrust_level = 'trusted'\n\n[hooks.state]\nkey = 'local'\n")
-	tracked := writeFixture(t, dir, "tracked.config.toml", "# tracked\nmodel = 'new'\n\n[tui]\nstatus_line = [\n  'model', # item\n  'tokens',\n]\nstatus_line_use_colors = false\nscreen_reader_detection_done = false\n\n[projects.'other']\ntrust_level = 'untrusted'\n\n[hooks.state]\nkey = 'tracked'\n")
+	local := writeFixture(t, dir, "config.toml", "\ufeff# local\nmodel_verbosity = 'low' # preserve\nmodel = 'local-model'\nmodel_reasoning_effort = 'high'\nlocal_only = true\n\n[tui]\nstatus_line = ['model']\nscreen_reader_detection_done = true\nrecap_2026_seen = true\n\n[tui.model_availability_nux]\n'gpt' = true\n\n[projects.'C:/Git/foo']\ntrust_level = 'trusted'\n\n[hooks.state]\nkey = 'local'\n")
+	tracked := writeFixture(t, dir, "tracked.config.toml", "# tracked\nmodel_verbosity = 'medium'\nmodel_context_window = 100000\nmodel = 'tracked-model'\nmodel_reasoning_effort = 'low'\n\n[tui]\nstatus_line = [\n  'model', # item\n  'tokens',\n]\nstatus_line_use_colors = false\nscreen_reader_detection_done = false\n\n[projects.'other']\ntrust_level = 'untrusted'\n\n[hooks.state]\nkey = 'tracked'\n")
 	if err := syncSettings(tracked, local, true); err != nil {
 		t.Fatal(err)
 	}
 	got := readFixture(t, local)
-	for _, want := range []string{"\ufeff# local\nmodel = 'new' # preserve", "local_only = true", "screen_reader_detection_done = true", "recap_2026_seen = true", "# item", "status_line_use_colors = false", "[tui.model_availability_nux]", "[projects.'C:/Git/foo']", "key = 'local'"} {
+	for _, want := range []string{"\ufeff# local\nmodel_verbosity = 'medium' # preserve", "model_context_window = 100000", "model = 'local-model'", "model_reasoning_effort = 'high'", "local_only = true", "screen_reader_detection_done = true", "recap_2026_seen = true", "# item", "status_line_use_colors = false", "[tui.model_availability_nux]", "[projects.'C:/Git/foo']", "key = 'local'"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("pull missing %q in %s", want, got)
 		}
 	}
-	if strings.Contains(got, "[projects.'other']") {
+	if strings.Contains(got, "[projects.'other']") || strings.Contains(got, "tracked-model") || strings.Contains(got, "model_reasoning_effort = 'low'") {
 		t.Fatal(got)
 	}
 	if err := syncSettings(local, tracked, false); err != nil {
 		t.Fatal(err)
 	}
 	got = readFixture(t, tracked)
-	for _, unwanted := range []string{"screen_reader_detection_done", "recap_2026_seen", "model_availability_nux", "projects.", "hooks.state", "key = 'tracked'"} {
+	for _, unwanted := range []string{"model =", "model_reasoning_effort", "screen_reader_detection_done", "recap_2026_seen", "model_availability_nux", "projects.", "hooks.state", "key = 'tracked'"} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("push retained %q in %s", unwanted, got)
 		}
 	}
-	if !strings.Contains(got, "# tracked\nmodel = 'new'\n") || !strings.Contains(got, "local_only = true") {
+	if !strings.Contains(got, "# tracked\nmodel_verbosity = 'medium'\n") || !strings.Contains(got, "model_context_window = 100000") || !strings.Contains(got, "local_only = true") {
 		t.Fatal(got)
 	}
-	if err := os.WriteFile(local, []byte("model = 'new'\n"), 0o600); err != nil {
+	if err := os.WriteFile(local, []byte("model_verbosity = 'high'\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := syncSettings(local, tracked, false); err != nil {
@@ -121,7 +121,7 @@ func TestInlineStateTables(t *testing.T) {
 func TestPathsAndNoWrite(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CODEX_HOME", dir)
-	local := writeFixture(t, dir, "config.toml", "model = 'x'\n")
+	local := writeFixture(t, dir, "config.toml", "model_verbosity = 'high'\n")
 	tracked := filepath.Join(dir, "tracked.config.toml")
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"settings-sync", "push"}, &stdout, &stderr); code != 0 || stdout.String() != "{}\n" {
@@ -149,20 +149,20 @@ func TestPathsAndNoWrite(t *testing.T) {
 
 func TestSymlink(t *testing.T) {
 	dir := t.TempDir()
-	local := writeFixture(t, dir, "config.toml", "model = 'x'\n")
-	tracked := writeFixture(t, dir, "tracked.config.toml", "model = 'old'\n")
+	local := writeFixture(t, dir, "config.toml", "model_verbosity = 'low'\n")
+	tracked := writeFixture(t, dir, "tracked.config.toml", "model_verbosity = 'medium'\n")
 	link := filepath.Join(dir, "link.toml")
 	if err := os.Symlink(tracked, link); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
-	if err := os.WriteFile(local, []byte("model = 'y'\n"), 0o600); err != nil {
+	if err := os.WriteFile(local, []byte("model_verbosity = 'high'\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := syncSettings(local, link, false); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Lstat(link)
-	if err != nil || info.Mode()&os.ModeSymlink == 0 || readFixture(t, tracked) != "model = 'y'\n" {
+	if err != nil || info.Mode()&os.ModeSymlink == 0 || readFixture(t, tracked) != "model_verbosity = 'high'\n" {
 		t.Fatal("symlink was not preserved", err)
 	}
 	if err := syncSettings(tracked, link, true); err == nil {

@@ -104,7 +104,8 @@ sequenceDiagram
 - `--cli-only`는 이벤트의 `transcriptPath`에서 CLI 데이터 디렉터리를 식별한다. Antigravity App과 독립 실행형 IDE의 이벤트는 건너뛴다.
   - ACP 기반 통합은 CLI 데이터 디렉터리를 공유할 수 있다.
   - `transcriptPath`를 식별할 수 없으면 `pre-tool-use`가 `deny`를 반환한다.
-- `trustedWorkspaces`는 로컬에 보존하며 tracked에 기록하지 않는다. agy가 직접 처리하는 `permissions` 키는 pull 시 병합하고, push 시 로컬 값을 사용한다.
+- 최상위 `trustedWorkspaces`와 `model`(effort를 포함한 모델 이름)은 로컬에 보존한다. `pull`은 tracked에 있는 두 키를 무시하고 `push`는 tracked에서 두 키를 제거한다.
+- agy가 직접 처리하는 `permissions` 키는 pull 시 병합하고, push 시 로컬 값을 사용한다.
 - Claude Code의 `Read`, `Edit`, `Bash` 규칙을 agy의 파일 및 명령 도구에 적용할 수 있다.
   - `//`는 파일시스템 루트, `~/`는 사용자 홈, `/`는 규칙 파일 디렉터리를 가리킨다. 상대 패턴은 현재 디렉터리와 작업 공간에 적용한다.
   - 경로 구분자를 넘는 `**`를 지원한다. Windows에서는 `//c/**/.env`처럼 드라이브를 지정하거나 `//**/.env`로 모든 드라이브에 적용할 수 있다.

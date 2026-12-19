@@ -7,15 +7,15 @@ import (
 )
 
 func TestPushRemovesStateOnlySection(t *testing.T) {
-	src, err := parseTOML("model = 'new'\n\n[tui]\nscreen_reader_detection_done = true\nrecap_2026_seen = true\n\n[empty]\n")
+	src, err := parseTOML("model_verbosity = 'high'\n\n[tui]\nscreen_reader_detection_done = true\nrecap_2026_seen = true\n\n[empty]\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	dst, err := parseTOML("model = 'old'\n\n[tui]\nstatus_line = ['model']\n\n[empty]\n")
+	dst, err := parseTOML("model_verbosity = 'low'\n\n[tui]\nstatus_line = ['model']\n\n[empty]\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "model = 'new'\n\n[empty]\n"
+	want := "model_verbosity = 'high'\n\n[empty]\n"
 	if got := mergeTOML(src, dst, false); got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
@@ -37,9 +37,9 @@ func TestPushStateOnlyParentWithSharedChild(t *testing.T) {
 }
 
 func TestPushRemovesSectionSeparators(t *testing.T) {
-	local := "model = 'new' # local\n\n[other]\nkey = true\n"
-	tracked := "model = 'old' # keep\n\n[projects.'path']\ntrust_level = 'trusted'\n\n# other settings\n[other] # header\nkey = false # end\n\n[hooks.state]\nkey = 'old'\n\n[hooks.state.'nested']\nkey = 'old'\n\n\n"
-	want := "model = 'new' # keep\n\n# other settings\n[other] # header\nkey = true # end\n"
+	local := "model_verbosity = 'high' # local\n\n[other]\nkey = true\n"
+	tracked := "model_verbosity = 'low' # keep\n\n[projects.'path']\ntrust_level = 'trusted'\n\n# other settings\n[other] # header\nkey = false # end\n\n[hooks.state]\nkey = 'old'\n\n[hooks.state.'nested']\nkey = 'old'\n\n\n"
+	want := "model_verbosity = 'high' # keep\n\n# other settings\n[other] # header\nkey = true # end\n"
 	for _, newline := range []string{"\n", "\r\n"} {
 		t.Run(strings.ReplaceAll(newline, "\r", "CR"), func(t *testing.T) {
 			src, err := parseTOML(strings.ReplaceAll(local, "\n", newline))
@@ -118,8 +118,8 @@ func TestPullPreservesSectionSeparators(t *testing.T) {
 		{
 			name:    "empty root",
 			local:   "[projects.'path']\ntrust_level = 'trusted'\n",
-			tracked: "model = 'gpt'\napproval_policy = 'on-request'\n",
-			want:    "model = 'gpt'\napproval_policy = 'on-request'\n\n[projects.'path']\ntrust_level = 'trusted'\n",
+			tracked: "model = 'gpt'\nmodel_reasoning_effort = 'high'\nmodel_verbosity = 'high'\napproval_policy = 'on-request'\n",
+			want:    "model_verbosity = 'high'\napproval_policy = 'on-request'\n\n[projects.'path']\ntrust_level = 'trusted'\n",
 		},
 		{
 			name:    "next section comment",
@@ -130,8 +130,8 @@ func TestPullPreservesSectionSeparators(t *testing.T) {
 		{
 			name:    "empty root with existing separator and BOM",
 			local:   "\ufeff\n[projects.'path']\ntrust_level = 'trusted'\n",
-			tracked: "model = 'gpt'\n",
-			want:    "\ufeffmodel = 'gpt'\n\n[projects.'path']\ntrust_level = 'trusted'\n",
+			tracked: "model_verbosity = 'high'\n",
+			want:    "\ufeffmodel_verbosity = 'high'\n\n[projects.'path']\ntrust_level = 'trusted'\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
