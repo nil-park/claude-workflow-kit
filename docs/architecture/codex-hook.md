@@ -50,11 +50,12 @@
 
 ## 동기화 제외 대상
 
+- 최상위 `model`과 `model_reasoning_effort`
 - `projects`와 그 하위 테이블에 포함된 프로젝트 신뢰 설정
 - `hooks.state`와 그 하위 테이블에 포함된 훅 신뢰 상태
 - `tui.screen_reader_detection_done`, `tui.recap_2026_seen`, `tui.model_availability_nux` 및 그 하위 키
 
-`tui.status_line`처럼 위 목록에 없는 TUI 설정은 동기화한다. 점 표기로 작성한 키에도 같은 경로 기준을 적용한다. `pull`은 tracked에 들어 있는 제외 대상 키를 무시하며 `push`는 tracked에서 해당 키를 제거한다.
+`model_verbosity`, `model_context_window`, `tui.status_line`처럼 위 목록에 없는 설정은 동기화한다. 점 표기로 작성한 키에도 같은 경로 기준을 적용한다. `pull`은 tracked에 들어 있는 제외 대상 키를 무시하며 `push`는 tracked에서 해당 키를 제거한다.
 
 ## 주의 사항
 

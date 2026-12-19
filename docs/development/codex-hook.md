@@ -17,7 +17,8 @@ codex-hook settings-sync pull --local ./config.toml --tracked ./tracked.config.t
 codex-hook settings-sync push --local ./config.toml --tracked ./tracked.config.toml
 ```
 
-- tracked에 모델과 TUI 설정을 넣고 `pull`이 기존 값만 갱신하며 프로젝트 신뢰 설정을 보존하는지 확인한다.
+- tracked에 `model`, `model_reasoning_effort`, `model_verbosity`와 TUI 설정을 넣고 `pull`이 공유 설정을 갱신하며 로컬의 모델, effort 및 프로젝트 신뢰 설정을 보존하는지 확인한다.
+- `push`가 tracked에서 `model`과 `model_reasoning_effort`를 제거하는지 확인한다.
 - 로컬의 공유 설정을 수정하고 `push`가 변경 및 삭제를 반영하면서 제외 대상 키를 제거하는지 확인한다.
 - 멀티라인 배열과 문자열, 따옴표 키, 점 표기 키, 배열 테이블을 확인한다.
 - 동기화를 반복하여 내용이 같은 파일의 수정 시간이 바뀌지 않는지 확인한다.

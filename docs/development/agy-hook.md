@@ -34,7 +34,9 @@
 - Windows에서는 임시 작업 공간의 `.agents/hooks.json`에 `PreToolUse`를 등록해 인용부호도 검증한다.
   - 실행 파일과 규칙 파일의 경로에 모두 공백을 넣고, 차단 대상 파일과 허용 대상 파일을 각각 읽는다.
 - 설정 동기화는 `--local`과 `--tracked`에 임시 파일을 지정해 검증한다.
-  - `pull`과 `push`의 설정 우선순위 및 `trustedWorkspaces` 보존 여부를 확인한다.
+  - `pull`과 `push`의 공유 설정 우선순위를 확인한다.
+  - `pull`이 로컬의 `trustedWorkspaces`와 `model`을 보존하고 tracked에 있는 두 키를 무시하는지 확인한다.
+  - `push`가 tracked에서 두 키를 제거하는지 확인한다.
 - 임시 작업 공간에서의 스모크 테스트 (전역 `hooks.json`은 수정하지 않는다)
   1. 바이너리를 빌드하고 `<workspace>/.agents/hooks.json`의 `PreInvocation` 및 `PostInvocation`에 `agy-hook compaction`을 등록한다.
   2. 작업 공간에서 `agy -p "<prompt>" --output-format json`을 실행하고 `conversation_id`를 확인한다.

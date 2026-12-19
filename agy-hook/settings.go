@@ -66,7 +66,7 @@ func syncSettings(paths settingsPaths, pull bool) error {
 			result = make(settings)
 		}
 		for key, value := range tracked {
-			if key != "trustedWorkspaces" && key != "permissions" {
+			if key != "trustedWorkspaces" && key != "model" && key != "permissions" {
 				result[key] = value
 			}
 		}
@@ -83,6 +83,7 @@ func syncSettings(paths settingsPaths, pull bool) error {
 	}
 	result := maps.Clone(local)
 	delete(result, "trustedWorkspaces")
+	delete(result, "model")
 	return writeSettings(paths.tracked, tracked, result)
 }
 

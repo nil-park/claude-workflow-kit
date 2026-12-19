@@ -42,6 +42,7 @@ func isPrefix(prefix, path []string) bool {
 
 func excluded(path []string) bool {
 	for _, prefix := range [][]string{
+		{"model"}, {"model_reasoning_effort"},
 		{"projects"}, {"hooks", "state"}, {"tui", "screen_reader_detection_done"},
 		{"tui", "recap_2026_seen"}, {"tui", "model_availability_nux"},
 	} {
